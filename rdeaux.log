@@ -1,0 +1,81 @@
+  L_1        rva 0xee3740
+  SpotA      rva 0xe22160
+  SpotB      rva 0xee3ea2
+  LAYOUT L_1 0xee3740 3:0 2:1 6:0 3:0
+  WRITE 0xee3740 14
+  LAYOUT SpotA 0xe22160 7:0 3:0 7:6
+  WRITE 0xe22160 17
+  LAYOUT SpotB 0xee3ea2 3:0 2:1 6:0 3:0
+  WRITE 0xee3ea2 14
+Spotlights: success
+  D_list     rva 0x12c9aa0
+  D_665      rva 0x12e64e0
+  D_562      rva 0x12e6472
+  D_406      rva 0xd6e511
+  D_240      rva 0x12f3926
+  D_261      rva 0x12ea08e
+  D_fn1      rva 0x12e9c40
+  D_fn2      rva 0xf117e0
+  D_E        rva 0xd4f470
+  D_E_jcc    rva 0x1b37d26
+  D_F        rva 0x1b38b70
+  D_H        rva 0x163a460
+  D_H_f      rva 0x12e7aec
+  D_EH       rva 0x12cd110
+  LAYOUT D_665 0x12e64e0 7:0 7:0
+  WRITE 0x12e64e0 14
+  LAYOUT D_562 0x12e6472 7:0 7:0
+  WRITE 0x12e6472 14
+  LAYOUT D_406 0xd6e511 5:0 5:0 5:0
+  WRITE 0xd6e511 15
+  LAYOUT D_261 0x12ea08e 3:0 8:0 8:0
+  WRITE 0x12ea08e 19
+  WRITE 0x12f3926 14
+  LAYOUT D_fn1 0x12e9c40 2:0 2:0 2:0 2:0 1:0 1:0 1:0 1:0 4:0
+  WRITE 0x12e9c40 16
+  LAYOUT D_fn2 0xf117e0 1:0 1:0 1:0 4:0 3:0 2:0 2:0
+  WRITE 0xf117e0 14
+  WRITE 0x1b37d26 2
+  LAYOUT D_EH 0x12cd110 3:0 6:3 2:0 7:6
+  WRITE 0x12cd110 18
+DispatchCtrl: success
+  B_1        rva 0x12c9ec4
+  B_2        rva 0x12cab80
+  LAYOUT B_1 0x12c9ec4 7:0 2:0 3:0 6:0
+  WRITE 0x12c9ec4 18
+  LAYOUT B_2 0x12cab80 1:0 1:0 4:0 5:0 3:0
+  WRITE 0x12cab80 14
+BlipCtrl: success
+  N_2        rva 0x149200
+  N_3        rva 0x1515a51
+  N_4        rva 0xfe9be0
+  N_5        rva 0x12b7ab0
+  N_6        rva 0xd637d0
+  N_7        rva 0x91dbd0
+NativeAddr: N_1 (native registration hook) is not ported to Enhanced; GetNativeAddress returns 0
+NativeAddr: FAILURE
+  S_1        rva 0x12e946d
+  S_2        rva 0x12da940
+  S_3        rva 0x12da160
+  S_4        rva 0x12cab91
+  S_5        rva 0x1eb16f0
+  S_6        rva 0x1eb01c0
+  S_7        rva 0x1eb02d0
+  S_8        rva 0x1eb0e30
+  S_9        rva 0x12e66e1
+Spawning: success
+NativeHooks: success
+  VS_get     rva 0x12d72c0
+  VS_A       rva 0x12e2822
+  VS_B1      rva 0x12e2b0c
+  VS_B2      rva 0x12e2ca8
+  VS_B3      rva 0x12e2f0c
+  VS_C       rva 0x12e9b61
+  VS_D       rva 0x12ec06a
+  WRITE 0x12e2822 24
+  WRITE 0x12e2b0c 24
+  WRITE 0x12e2ca8 24
+  WRITE 0x12e2f0c 24
+  WRITE 0x12e9b61 25
+  WRITE 0x12ec06a 24
+VehicleSets: success

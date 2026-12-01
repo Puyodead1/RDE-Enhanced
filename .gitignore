@@ -1,0 +1,19 @@
+# Build output (bin\ and obj\ at the repo root, see Directory.Build.props)
+bin/
+obj/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.asi
+*.exe
+
+# Visual Studio
+.vs/
+*.user
+*.aps
+*.VC.db
+*.VC.opendb
+
+# Third-party binaries we do track
+!lib/**/*.dll

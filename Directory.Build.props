@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Imported by every project in this repo (C++ and C#).
+     Everything that ships goes to bin\<Platform>\<Configuration>\ at the repo root, intermediates to obj\<Project>\. -->
+<Project>
+  <PropertyGroup>
+    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+    <!-- GtaDir = the folder that holds GTA5_Enhanced.exe and ScriptHookVDotNet3.dll. In order:
+         1. -p:GtaDir=... (or build.ps1 -GtaDir ...)
+         2. the GTAV_ENHANCED_DIR environment variable
+         3. the folder the game registered at install (Rockstar Games\GTA V Enhanced, InstallFolderSteam) -->
+    <GtaDir Condition="'$(GtaDir)' == ''">$(GTAV_ENHANCED_DIR)</GtaDir>
+    <GtaDir Condition="'$(GtaDir)' == ''">$(Registry:HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Rockstar Games\GTA V Enhanced@InstallFolderSteam)</GtaDir>
+    <GtaDir Condition="'$(GtaDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(GtaDir)'))</GtaDir>
+  </PropertyGroup>
+
+  <!-- C++ (vcxproj) -->
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.vcxproj'">
+    <OutDir>$(RepoRoot)bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(RepoRoot)obj\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+
+  <!-- C# (SDK-style csproj) -->
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <BaseOutputPath>$(RepoRoot)bin\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(RepoRoot)obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <!-- The C# scripts compile against the game's ScriptHookVDotNet3.dll, so they need GtaDir. -->
+  <Target Name="CheckGtaDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <Error Condition="'$(GtaDir)' == ''"
+           Text="GTA V Enhanced folder not found. Pass -p:GtaDir=&lt;game folder&gt; (build.ps1 -GtaDir) or set GTAV_ENHANCED_DIR." />
+    <Error Condition="'$(GtaDir)' != '' and !Exists('$(GtaDir)ScriptHookVDotNet3.dll')"
+           Text="ScriptHookVDotNet3.dll not found in $(GtaDir). Install ScriptHookVDotNet (Enhanced build) there, or point GtaDir at the right folder." />
+  </Target>
+
+  <!-- -p:Deploy=true needs a game folder for every project. -->
+  <Target Name="CheckGtaDirForDeploy" BeforeTargets="Build" Condition="'$(Deploy)' == 'true' and '$(GtaDir)' == ''">
+    <Error Text="-p:Deploy=true needs the game folder. Pass -p:GtaDir=&lt;game folder&gt; or set GTAV_ENHANCED_DIR." />
+  </Target>
+</Project>

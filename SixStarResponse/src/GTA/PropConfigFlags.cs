@@ -1,0 +1,37 @@
+namespace GTA;
+
+public enum PropConfigFlags
+{
+	IsPickUp = 0,
+	IsDoor = 1,
+	HasBeenUprooted = 2,
+	CanBeTargettedByPlayer = 3,
+	IsATargetPriority = 4,
+	TargettableWithNoLos = 5,
+	IsStealable = 6,
+	VehiclePart = 7,
+	PedProp = 8,
+	FadeOut = 9,
+	RemoveFromWorldWhenNotVisible = 10,
+	MovedInNetworkGame = 11,
+	BoundsNeedRecalculatingForNavigation = 12,
+	Floater = 13,
+	WeaponWillFireOnImpact = 14,
+	AmbientProp = 15,
+	DetachedPedProp = 16,
+	FixedForSmallCollisions = 17,
+	SkipTempObjectRemovalChecks = 18,
+	WeWantOwnership = 22,
+	ActivatePhysicsAsSoonAsUnfrozen = 23,
+	CarWheel = 24,
+	CanBePickedUp = 25,
+	IsHelmet = 26,
+	IsRageEnvCloth = 27,
+	OnlyCleanUpWhenOutOfRange = 28,
+	PopTires = 29,
+	HasInitPhysics = 30,
+	HasAddedPhysics = 31,
+	IsVehicleGadgetPart = 32,
+	IsNetworkedFragment = 33,
+	MaxPropFlags = 34
+}
