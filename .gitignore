@@ -17,3 +17,6 @@ obj/
 
 # Third-party binaries we do track
 !lib/**/*.dll
+
+# sitetest / ASI log
+*.log

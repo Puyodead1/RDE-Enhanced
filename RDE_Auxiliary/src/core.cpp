@@ -316,6 +316,10 @@ bool HookFunctionAuto(const char* id, uint8_t* fn, void* detour, void** orig) {
         if (ins[n].kind == I_JMP32 && total == 0) {   // a thunk: follow it
             return HookFunctionAuto(id, Rel32Target(fn, 1, 5), detour, orig);
         }
+        if (ins[n].kind == I_JMP32 && total + ins[n].len < 14) {   // tail jump: the patch would run past the end
+            Log("%s: function ends (jmp) at +%d, too short to hook\n", id, total + ins[n].len);
+            return false;
+        }
         total += ins[n++].len;
     }
     return HookFunction(id, fn, ins, n, detour, orig);

@@ -44,9 +44,11 @@ int wmain(int argc, wchar_t** argv) {
     printf("IsModelIndexValid      %#llx\n", rva((void*)game::IsModelIndexValid));
     printf("SetIntelHash           %#llx\n", rva((void*)game::SetIntelHash));
     printf("GetActiveThread        %#llx\n", rva((void*)game::GetActiveThread));
+    printf("commandBuckets         %#llx\n", rva(game::commandBuckets));
     printf("GetLocalPlayerPed      %#llx\n", rva((void*)game::GetLocalPlayerPed));
     printf("serviceEntries         %#llx\n", rva(game::serviceEntries));
     printf("dispatchServices       %#llx\n", rva(game::dispatchServices));
-    printf("RESULT: %s\n", ok ? "all modules ok" : "some modules FAILED (NativeAddr is expected to fail: N_1)");
+    printf("RESULT: %s\n", ok ? "all modules ok" : "some modules FAILED");
+    return ok ? 0 : 1;
     return 0;
 }

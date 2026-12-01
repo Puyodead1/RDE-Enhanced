@@ -80,6 +80,7 @@ namespace game {
     extern bool (*IsModelIndexValid)(uint32_t* idx);            // N_5  E0x12b7ab0
     extern void (*SetIntelHash)(void* intel, uint32_t h);       // N_6  E0xd637d0 (Legacy g_fn_set_hash)
     extern void* (*GetActiveThread)();                          // N_7  E0x91dbd0
+    extern uint8_t** commandBuckets;                            // N_1  E0x3ed4c20 (s_CommandHash.m_Buckets, bss)
     // S_*
     extern void* (*GetLocalPlayerPed)();                        // S_4  E0xd3cc30
     extern uint8_t* serviceEntries;                             // S_1  E0x4718010 (lookup is inlined)

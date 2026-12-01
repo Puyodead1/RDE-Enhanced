@@ -11,8 +11,7 @@ It was decompiled from the `SixStarResponse.dll` 4.1.4.0 that ships in RDE 4.1.5
   one is in `src\SixStar\VehicleSetController.cs`.
 - Their offset arithmetic was adjusted to match. Each new pattern hits exactly once in the Enhanced executable and
   resolves to the same function or global as the Legacy one did.
-- `NativeReplacer.DirectInvokeNative` returns 0 when a native address is missing, instead of calling null. This
-  matters until RDE_Auxiliary's N_1 is ported.
+- `NativeReplacer.DirectInvokeNative` returns 0 when a native address is missing, instead of calling null.
 - There was one compile fix from the decompile.
 - Otherwise the code is as decompiled.
 
@@ -64,4 +63,4 @@ The build gives 5 warnings (unused or unassigned fields). They come from the dec
 - Open:
   - `FindCModelInfo`, which SHVDN Enhanced dropped;
   - the `GTA\*.cs` struct mirrors (Legacy layouts);
-  - N_1 in RDE_Auxiliary.
+  - native overrides: RDE_Auxiliary's N_1 is now ported, but not tested in game yet.

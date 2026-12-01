@@ -44,7 +44,7 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the licence texts.
 
 | Folder | Output | What it is | Status |
 |---|---|---|---|
-| [RDE_Auxiliary](RDE_Auxiliary/README.md) | `RDE_Auxiliary.asi` | Native helper: game patches, mid-function hooks, 40 exports used by SixStarResponse through P/Invoke | Builds; offline checks pass; loads in game. N_1 (native registration) not ported |
+| [RDE_Auxiliary](RDE_Auxiliary/README.md) | `RDE_Auxiliary.asi` | Native helper: game patches, mid-function hooks, 40 exports used by SixStarResponse through P/Invoke | Builds; all offline checks pass; loads in game. N_1 (native table walk) is new and not game-tested yet |
 | [RDE_Auxiliary/tests/sitetest](RDE_Auxiliary/README.md#sitetest) | `sitetest.exe` | Offline dry run of every RDE_Auxiliary patch site against a dumped GTA5_Enhanced.exe | Passes |
 | [SixStarResponse](SixStarResponse/README.md) | `SixStarResponse.dll` | The main RDE dispatch script (SHVDN v3) | Builds; all 19 patterns ported; first game test hit a missing config folder (fixed), not retested |
 | [gameconfig](gameconfig/README.md) | `gameconfig.xml` (not built) | Enhanced gameconfig: F7YO's 300+ Cars base (Kortz Center Heist update) plus RDE's pool sizes | Config only, nothing to build |

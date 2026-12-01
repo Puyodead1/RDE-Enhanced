@@ -60,8 +60,8 @@ It loads a decrypted GTA5_Enhanced.exe dump and maps its sections at their RVAs.
 ..\build.ps1 -Project sitetest -Test <path to decrypted GTA5_Enhanced.exe>
 ```
 
-Until N_1 is ported, the expected result is `some modules FAILED (NativeAddr is expected to fail: N_1)`, with every
-other module reporting success.
+The expected result is `RESULT: all modules ok`, and the exit code is 0. The resolved game pointers are printed above it
+for checking by hand.
 
 During the port, every patch window was also disassembled with capstone. That check confirmed that the copied
 instructions relocate and that nothing branches into a patched window.
@@ -69,8 +69,14 @@ instructions relocate and that nothing branches into a patched window.
 ## Status
 
 - Loads in retail Enhanced, and its hooks install.
-- **N_1** (the native-registration hook behind the model tables) is not ported. `GetNativeAddress` returns 0, so the
-  native hooks never install and the model tables (`Add*Entry`) do nothing.
+- **N_1 (native table).** Legacy hooked the game's native registration to collect hash → handler pairs. Enhanced
+  registers natives into the same `rage::scrCommandHash` (256 buckets, 7 entries each, next/count/hashes stored as
+  `sysObfuscated`).
+  - N_1 finds the bucket array through the script-program native resolver.
+  - `BuildNativeTable` walks the array the first time `TranslateHash` / `GetNativeAddress` is called, from
+    `ConnectSSR`, long after registration. It logs `NativeAddr: <n> natives in <m> buckets`.
+  - Checked offline only; the walk hasn't run in game yet. The six native hooks use the prologue decoder in
+    `core.cpp`, which refuses a handler it can't decode or one that is shorter than the 14-byte patch.
 - **Main-thread TLS:** Legacy took it in the N_1 hook. Here it's captured in the UI tick on the game's main thread.
   Until the first UI frame, exports that swap it (`GetHandleFromAddress`, spawning, orders) run with the calling
   thread's TLS.
