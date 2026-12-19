@@ -11,17 +11,33 @@ internal static class UIHook
 	private static readonly Dictionary<string, Action> Threads = new Dictionary<string, Action>();
 
 	private static LocalHook Hook;
+	private static volatile Action[] Snapshot = Array.Empty<Action>();
+
+	private static void Publish()
+	{
+		var callbacks = new Action[Threads.Count];
+		Threads.Values.CopyTo(callbacks, 0);
+		Snapshot = callbacks;
+	}
 
 	private static LocalHook CreateHook()
 	{
 		LocalHook localHook = LocalHook.Create(ProcessAddress, new Action(ProcessThreads), null);
-		localHook.ThreadACL.SetExclusiveACL(Array.Empty<int>());
-		return localHook;
+		try
+		{
+			localHook.ThreadACL.SetExclusiveACL(Array.Empty<int>());
+			return localHook;
+		}
+		catch
+		{
+			localHook.Dispose();
+			throw;
+		}
 	}
 
 	private static void ProcessThreads()
 	{
-		foreach (Action value in Threads.Values)
+		foreach (Action value in Snapshot)
 		{
 			value();
 		}
@@ -29,22 +45,37 @@ internal static class UIHook
 
 	public static bool IsThreadRunning(string key)
 	{
-		return Threads.ContainsKey(key);
+		lock (Threads)
+		{
+			return Threads.ContainsKey(key);
+		}
 	}
 
 	public static void AddThread(string key, Action action)
 	{
-		Threads[key] = action;
-		Hook = Hook ?? CreateHook();
+		if (key == null) throw new ArgumentNullException(nameof(key));
+		if (action == null) throw new ArgumentNullException(nameof(action));
+		lock (Threads)
+		{
+			Hook ??= CreateHook();
+			Threads[key] = action;
+			Publish();
+		}
 	}
 
 	public static void RemoveThread(string key)
 	{
-		Threads.Remove(key);
-		if (Threads.Count == 0)
+		LocalHook retired = null;
+		lock (Threads)
 		{
-			Hook?.Dispose();
-			Hook = null;
+			if (!Threads.Remove(key)) return;
+			Publish();
+			if (Threads.Count == 0)
+			{
+				retired = Hook;
+				Hook = null;
+			}
 		}
+		retired?.Dispose();
 	}
 }
