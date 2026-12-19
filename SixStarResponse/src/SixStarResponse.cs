@@ -693,15 +693,38 @@ public class SixStarResponse : Script
 
 	private static VehicleSetController CreateVehicleSetController()
 	{
-		VehicleSetController vsc = new VehicleSetController(GetVehicleSetTag);
-		foreach (DispatchGroup group in Storage.DispatchGroupDictionary.Values)
+		var unavailableSets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		var vsc = new VehicleSetController(hash => GetVehicleSetTag(hash, unavailableSets));
+		try
 		{
-			vsc.RegisterVehicleSet(group.Tag.ToLowerInvariant(), group.VehicleInfos?.Select((VehicleSpawnInfo info) => info.Model), group.PedInfos?.Select((PedSpawnInfo info) => info.Model), group.ObjectModels, group.Pilot?.ModelName);
+			// This runs on the script thread before the callback is installed.
+			foreach (DispatchGroup group in Storage.DispatchGroupDictionary.Values)
+			{
+				var vehicles = DispatchVehicleSelection.AvailableVehicles(group.VehicleInfos, DispatchVehicleSelection.IsAvailable);
+				int configuredCount = group.VehicleInfos?.Count ?? 0;
+				if (vehicles.Length != configuredCount)
+				{
+					Log.Write(Log.Level.WARN, "VehicleSetController",
+						$"Set {group.Tag} has {vehicles.Length} available vehicles out of {configuredCount} configured entries.");
+				}
+				if (DispatchVehicleSelection.LostAllConfiguredVehicles(configuredCount, vehicles.Length))
+				{
+					unavailableSets.Add(group.Tag);
+					continue;
+				}
+				vsc.RegisterVehicleSet(group.Tag.ToLowerInvariant(), vehicles.Select(info => info.Model),
+					group.PedInfos?.Select(info => info.Model), group.ObjectModels, group.Pilot?.ModelName);
+			}
+			return vsc;
 		}
-		return vsc;
+		catch
+		{
+			vsc.Dispose();
+			throw;
+		}
 	}
 
-	private static string GetVehicleSetTag(int setHash)
+	private static string GetVehicleSetTag(int setHash, HashSet<string> unavailableSets)
 	{
 		lock (VSCLock)
 		{
@@ -763,11 +786,10 @@ public class SixStarResponse : Script
 		default:
 			return null;
 		}
-		if (pDispatchGroups.Count == 0)
-		{
-			return "empty";
-		}
-		return pDispatchGroups.RandomElement().Tag;
+		var candidates = unavailableSets.Count == 0
+			? pDispatchGroups
+			: pDispatchGroups.Where(group => !unavailableSets.Contains(group.Tag));
+		return candidates.RandomElement().Tag ?? VehicleSetController.EmptyVSCTag;
 	}
 
 	private static void SetPoliceFocusWillTrackVehicle(Vehicle vehicle, bool toggle)
