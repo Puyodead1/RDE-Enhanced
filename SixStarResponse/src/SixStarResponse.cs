@@ -313,6 +313,11 @@ public class SixStarResponse : Script
 		Log.Write(Log.Level.INFO, "", "--------------------------------------");
 		Log.Write(Log.Level.INFO, "", "--------------------------------------");
 		Log.WriteBuffer(Log.Level.INFO);
+		if (!Memory.VerifyPatterns())
+		{
+			Log.Write(Log.Level.ERROR, "Startup", "Required patterns or SHVDNE methods unavailable. SSR disabled.");
+			return;
+		}
 		ReadXML.GetLoadOutData();
 		ReadXML.GetPedData();
 		ReadXML.GetVehicleData();
@@ -327,8 +332,11 @@ public class SixStarResponse : Script
 		ReadXML.GetDispatchGroups();
 		ReadXML.GetDispatchLocations();
 		ReadXML.GetScriptReplacements();
-		Memory.VerifyPatterns();
-		EnableScript();
+		if (Memory.InitializeSSR() != 0 || !EnableScript())
+		{
+			Log.Write(Log.Level.ERROR, "Startup", "Native initialization or connection failed. SSR disabled.");
+			return;
+		}
 		PreJITAssemblies();
 		base.Interval = 2000;
 		base.Tick += OnTick;
@@ -341,19 +349,35 @@ public class SixStarResponse : Script
 		Log.Write(Log.Level.INFO, "", "--------------------------------------");
 	}
 
-	private static void EnableScript()
+	private static bool EnableScript()
 	{
-		if (ScriptDisabled)
+		if (!ScriptDisabled) return true;
+		Token = Memory.ConnectSSR();
+		if (Token != 0) return false;
+		bool overridesStarted = false;
+		try
 		{
-			Me.WantedLevel = 0;
-			Token = Memory.ConnectSSR();
 			VehicleSetController.Hook(CreateVehicleSetController());
+			overridesStarted = true;
 			NativeOverrideControl.Connect();
-			Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceAutomobile, isEnabled: true);
-			Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceBoat, isEnabled: true);
-			Memory.SetDispatchTypeSuppressed(DispatchType.DT_SwatAutomobile, isEnabled: true);
-			Memory.SetBlipControlEnabled(isEnabled: true);
+			if (!Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceAutomobile, true) ||
+				!Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceBoat, true) ||
+				!Memory.SetDispatchTypeSuppressed(DispatchType.DT_SwatAutomobile, true) ||
+				!Memory.SetBlipControlEnabled(true))
+				throw new InvalidOperationException("Dispatch or blip setup failed");
+			Me.WantedLevel = 0;
 			ScriptDisabled = false;
+			return true;
+		}
+		catch (Exception ex)
+		{
+			try { VehicleSetController.Unhook(); }
+			catch (Exception cleanup) { Log.Write(Log.Level.ERROR, "Vehicle cleanup", cleanup.ToString()); }
+			try { if (overridesStarted) NativeOverrideControl.Disconnect(); }
+			catch (Exception cleanup) { Log.Write(Log.Level.ERROR, "Override cleanup", cleanup.ToString()); }
+			finally { Memory.DisconnectSSR(-1); } // failed activation, also undo startup sites
+			Log.Write(Log.Level.ERROR, "EnableScript", ex.ToString());
+			return false;
 		}
 	}
 
@@ -416,15 +440,19 @@ public class SixStarResponse : Script
 		{
 			bool bNewEnabledStatus = ScriptDisabled;
 			Log.Write(Log.Level.SPECIAL, "SixStarResponse", bNewEnabledStatus ? "Enabling SSR" : "Disabling SSR");
-			ShowToggleScriptMessage(bNewEnabledStatus);
 			if (bNewEnabledStatus)
 			{
-				EnableScript();
+				if (!EnableScript())
+				{
+					Log.Write(Log.Level.ERROR, "EnableScript", "Connection failed. SSR remains disabled.");
+					return;
+				}
 			}
 			else
 			{
 				DisableScript(bCleanSpawnQueue: true);
 			}
+			ShowToggleScriptMessage(!ScriptDisabled);
 		}
 	}
 

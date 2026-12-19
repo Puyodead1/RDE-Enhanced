@@ -116,7 +116,11 @@ public class VehicleSetController : IDisposable
 		// Enhanced: the pattern hits the getter's entry (E0x12d72c0, Legacy 0x620308). Enhanced inlines this getter
 		// into 6 dispatch callers; RDE_Auxiliary (vehsets.cpp) detours those back through it, so this hook sees them all.
 		IntPtr funcLoc = Game.FindPattern("56 57 44 0F B7 05 ?? ?? ?? ?? 4D 85 C0 74 ?? 44 8B 0D ?? ?? ?? ?? 44 0F B6 1D", (IntPtr)0);
-		if (!(funcLoc == IntPtr.Zero))
+		if (funcLoc == IntPtr.Zero)
+		{
+			vsc.Dispose();
+			throw new InvalidOperationException("Vehicle set getter not found");
+		}
 		{
 			Log.Write(Log.Level.DEBUG, "Hook", funcLoc.ToString("X"));
 			Unhook();

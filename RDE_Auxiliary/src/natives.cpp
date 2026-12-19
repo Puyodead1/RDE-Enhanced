@@ -112,7 +112,7 @@ static std::vector<ModelListScript> g_isEntityModel;      // qword_180012660 (IS
 static std::vector<ModelListScript> g_modelMgmt;          // qword_180012648 (REQUEST/HAS/SET_..)
 
 static const std::vector<uint32_t>* FindModels(std::vector<ModelListScript>& t, uint32_t model) {
-    if (t.empty()) return nullptr;
+    if (!g_hooksOn || t.empty()) return nullptr;
     int script = (int)CurrentScriptHash();
     for (auto& s : t) {
         if (s.script != script) continue;
@@ -221,21 +221,29 @@ bool NativeHooks_Install() {   // sub_180007180
         h.at = (uint8_t*)GetNativeAddress(h.hash);
         if (!h.at) return false;
     }
+    PatchBatch batch;
     for (auto& h : g_nativeHooks) {
-        if (*h.orig) continue;   // already installed by an earlier ConnectSSR
-        if (!HookFunctionAuto(h.name, h.at, h.detour, (void**)h.orig)) { h.at = nullptr; return false; }
-        Log("%s hook successful\n", h.name);
+        if (*h.orig || !HookFunctionAuto(h.name, h.at, h.detour, (void**)h.orig)) return false;
     }
+    if (!batch.Commit()) return false;
     g_hooksOn = true;
+    for (auto& h : g_nativeHooks) Log("%s hook successful\n", h.name);
     return true;
 }
 
-void NativeHooks_Uninstall() {   // sub_1800073A0
+bool NativeHooks_Uninstall() {
+    g_hooksOn = false;
+    bool ok = true;
     for (auto& h : g_nativeHooks) {
-        if (h.at && *h.orig && UnhookFunction(h.at)) *h.orig = nullptr;
+        if (!*h.orig) continue;
+        if (!h.at || !UnhookFunction(h.at)) { ok = false; continue; }
+        *h.orig = nullptr;
+        h.at = nullptr;
     }
     ClearGetEntityModelScripts();
-    g_hooksOn = false;
+    ClearIsEntityModelEntries();
+    ClearModelManagementEntries();
+    return ok;
 }
 
 bool Init_NativeHooks() { g_hooksOn = false; return true; }

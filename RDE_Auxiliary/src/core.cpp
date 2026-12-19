@@ -86,10 +86,12 @@ uint8_t* FindUnique(const char* id, const char* pat, int offset) {
     // first non-wildcard byte as the scan anchor
     size_t a = 0;
     while (a < v.size() && v[a].any) a++;
+    if (a == v.size()) return nullptr;
     uint8_t* hit = nullptr;
     int count = 0;
     for (int r = 0; r < g_game.nexec; r++) {
         uint8_t* lo = g_game.exec[r].lo;
+        if ((size_t)(g_game.exec[r].hi - lo) < v.size()) continue;
         uint8_t* hi = g_game.exec[r].hi - v.size();
         for (uint8_t* p = lo; p <= hi; p++) {
             p = (uint8_t*)memchr(p + a, v[a].v, (size_t)(hi - p) + 1);
@@ -109,7 +111,9 @@ uint8_t* FindUnique(const char* id, const char* pat, int offset) {
 }
 
 uint8_t* Rel32Target(uint8_t* insn, int dispOffset, int insnLen) {
-    return insn + insnLen + *(int32_t*)(insn + dispOffset);
+    int32_t displacement;
+    memcpy(&displacement, insn + dispOffset, sizeof displacement);
+    return insn + insnLen + displacement;
 }
 
 // ---------------------------------------------------------------- executable pool
@@ -208,7 +212,8 @@ uint8_t* BuildTrampoline(const char* id, uint8_t* src, const Ins* ins, int nins,
     return t;
 }
 
-bool WriteBytes(void* at, const void* bytes, size_t n) {
+static bool ApplyBytes(void* at, const void* bytes, size_t n, bool& changed) {
+    changed = false;
     if (g_dryRun) {
         if (g_game.Contains(at)) Log("  WRITE %#llx %zu\n", (unsigned long long)((uint8_t*)at - g_game.base), n);
         return true;
@@ -216,36 +221,107 @@ bool WriteBytes(void* at, const void* bytes, size_t n) {
     DWORD old;
     if (!VirtualProtect(at, n, PAGE_EXECUTE_READWRITE, &old)) return false;
     memcpy(at, bytes, n);
-    VirtualProtect(at, n, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), at, n);
+    changed = true;
+    DWORD unused;
+    bool restored = VirtualProtect(at, n, old, &unused) != 0;
+    bool flushed = FlushInstructionCache(GetCurrentProcess(), at, n) != 0;
+    if (!restored || !flushed) Log("Write finalization failed, restart required\n");
+    return restored && flushed;
+}
+
+bool WriteBytes(void* at, const void* bytes, size_t n) {
+    bool changed;
+    return ApplyBytes(at, bytes, n, changed);
+}
+
+struct SavedCode {
+    uint8_t* at;
+    uint8_t* owner;
+    size_t n;
+    uint8_t bytes[64], replacement[64];
+    bool applied;
+    void** output;
+};
+static std::vector<SavedCode> g_saved;
+static bool staging;
+
+PatchBatch::PatchBatch() : mark(g_saved.size()) { staging = true; }
+
+static void RestoreFrom(size_t mark) {
+    for (size_t i = g_saved.size(); i > mark; --i) {
+        auto& item = g_saved[i - 1];
+        if (item.applied && !WriteBytes(item.at, item.bytes, item.n)) {
+            Log("Rollback incomplete, restart required\n");
+            continue; // retain the record and original for recovery
+        }
+        if (item.output) *item.output = nullptr;
+        g_saved.erase(g_saved.begin() + (i - 1));
+    }
+}
+
+void RestoreStartupSites() { RestoreFrom(0); }
+
+PatchBatch::~PatchBatch() {
+    if (!open) return;
+    staging = false;
+    RestoreFrom(mark);
+}
+
+bool PatchBatch::Commit() {
+    if (!open || g_dryRun) return false;
+    for (size_t i = mark; i < g_saved.size(); ++i) {
+        auto& item = g_saved[i];
+        if (memcmp(item.at, item.bytes, item.n) != 0 ||
+            !ApplyBytes(item.at, item.replacement, item.n, item.applied)) return false;
+    }
+    open = staging = false;
     return true;
 }
 
-struct SavedCode { uint8_t* at; int n; uint8_t bytes[64]; };
-static std::vector<SavedCode> g_saved;   // original bytes under every jmp14, for UnhookFunction
+bool StageBytes(uint8_t* at, const void* bytes, size_t n) {
+    if (!at || !bytes || !n || n > 64) return false;
+    if (g_dryRun) return WriteBytes(at, bytes, n);
+    const auto start = (uintptr_t)at;
+    for (const auto& prev : g_saved) {
+        if (start < (uintptr_t)prev.at + prev.n && (uintptr_t)prev.at < start + n) return false;
+    }
+    SavedCode item{};
+    item.at = item.owner = at;
+    item.n = n;
+    memcpy(item.bytes, at, n);
+    memcpy(item.replacement, bytes, n);
+    if (staging) {
+        g_saved.push_back(item);
+        return true;
+    }
+    PatchBatch single;
+    g_saved.push_back(item);
+    return single.Commit();
+}
 
 bool WriteJmp14(const char* id, uint8_t* at, int window, void* to) {
     if (window < 14) { Log("%s: window too small\n", id); return false; }
     uint8_t b[64];
     if (window > (int)sizeof b) return false;
-    SavedCode s{ at, window, {} };
-    memcpy(s.bytes, at, window);
-    g_saved.push_back(s);
     memset(b, 0xCC, window);
     b[0] = 0xFF; b[1] = 0x25; b[2] = b[3] = b[4] = b[5] = 0;
     uint64_t a = (uint64_t)to;
     memcpy(b + 6, &a, 8);
-    if (!WriteBytes(at, b, window)) { Log("%s: write failed\n", id); return false; }
+    if (!StageBytes(at, b, window)) { Log("%s: write failed\n", id); return false; }
     return true;
 }
 
 bool HookFunction(const char* id, uint8_t* fn, const Ins* ins, int nins, void* detour, void** orig) {
-    if (!fn) return false;
+    if (!fn || !orig || *orig || !detour) return false;
     int window = 0;
     uint8_t* t = BuildTrampoline(id, fn, ins, nins, &window);
     if (!t) return false;
-    *orig = t;
-    return WriteJmp14(id, fn, window, detour);
+    if (!WriteJmp14(id, fn, window, detour)) return false;
+    if (!g_dryRun) {
+        if (staging) g_saved.back().output = orig;
+        *orig = t;
+    }
+    return true;
 }
 
 bool DetourSite(const char* id, uint8_t* site, const Ins* ins, int nins, void* stub, void** tramp) {
@@ -271,7 +347,8 @@ static int ModrmLen(const uint8_t* p, bool* rip) {   // p -> modrm; returns modr
 static bool DecodeOne(const uint8_t* p, Ins* out) {
     const uint8_t* s = p;
     bool rexw = false;
-    if (*p == 0x66) p++;
+    const bool operand16 = *p == 0x66;
+    if (operand16) p++;
     if ((*p & 0xF0) == 0x40) { rexw = (*p & 8) != 0; p++; }
     uint8_t op = *p++;
     bool rip = false;
@@ -290,9 +367,9 @@ static bool DecodeOne(const uint8_t* p, Ins* out) {
         len = (int)(p - s) + ModrmLen(p, &rip) + 1;
         if (rip) return false;
     } else if (op == 0x81 || op == 0xC7) {                                               // grp1 imm32, mov r/m imm32
-        len = (int)(p - s) + ModrmLen(p, &rip) + 4;
+        len = (int)(p - s) + ModrmLen(p, &rip) + (operand16 && !rexw ? 2 : 4);
         if (rip) return false;
-    } else if (op >= 0xB8 && op <= 0xBF) len = (int)(p - s) + (rexw ? 8 : 4);            // mov r, imm
+    } else if (op >= 0xB8 && op <= 0xBF) len = (int)(p - s) + (rexw ? 8 : operand16 ? 2 : 4);            // mov r, imm
     else if (op == 0x0F && (*p == 0x28 || *p == 0x29 || *p == 0x10 || *p == 0x11 || *p == 0xB6 || *p == 0xB7)) {
         p++;
         len = (int)(p - s) + ModrmLen(p, &rip);
@@ -306,6 +383,13 @@ static bool DecodeOne(const uint8_t* p, Ins* out) {
 }
 
 bool HookFunctionAuto(const char* id, uint8_t* fn, void* detour, void** orig) {
+    if (!fn) return false;
+    uint8_t* entry = fn;
+    // Support one forwarder only. An unresolved chain must never recurse.
+    if (*fn == 0xE9) {
+        fn = Rel32Target(fn, 1, 5);
+        if (!g_game.InExec(fn) || *fn == 0xE9) return false;
+    }
     Ins ins[16];
     int n = 0, total = 0;
     while (total < 14) {
@@ -313,24 +397,23 @@ bool HookFunctionAuto(const char* id, uint8_t* fn, void* detour, void** orig) {
             Log("%s: cannot decode +%d (%02x %02x %02x)\n", id, total, fn[total], fn[total + 1], fn[total + 2]);
             return false;
         }
-        if (ins[n].kind == I_JMP32 && total == 0) {   // a thunk: follow it
-            return HookFunctionAuto(id, Rel32Target(fn, 1, 5), detour, orig);
-        }
         if (ins[n].kind == I_JMP32 && total + ins[n].len < 14) {   // tail jump: the patch would run past the end
             Log("%s: function ends (jmp) at +%d, too short to hook\n", id, total + ins[n].len);
             return false;
         }
         total += ins[n++].len;
     }
-    return HookFunction(id, fn, ins, n, detour, orig);
+    if (!HookFunction(id, fn, ins, n, detour, orig)) return false;
+    if (!g_dryRun) g_saved.back().owner = entry;
+    return true;
 }
 
 bool UnhookFunction(uint8_t* fn) {
     for (auto it = g_saved.begin(); it != g_saved.end(); ++it) {
-        if (it->at != fn) continue;
-        bool ok = WriteBytes(fn, it->bytes, it->n);
+        if (it->owner != fn && it->at != fn) continue;
+        if (!it->applied || !WriteBytes(it->at, it->bytes, it->n)) return false;
         g_saved.erase(it);   // the trampoline stays allocated: another thread may still be inside it
-        return ok;
+        return true;
     }
     return false;
 }

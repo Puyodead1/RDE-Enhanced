@@ -51,6 +51,20 @@ uint8_t* BuildTrampoline(const char* id, uint8_t* src, const Ins* ins, int nins,
 // Writes a 14-byte absolute jmp to `to` at `at`, fills the rest of the window [at, at+window) with int3.
 bool WriteJmp14(const char* id, uint8_t* at, int window, void* to);
 bool WriteBytes(void* at, const void* bytes, size_t n);
+// Used only by the serialized initialization and connect paths. Queue all sites
+// until validation succeeds. This does not synchronize executing game threads.
+class PatchBatch {
+    size_t mark;
+    bool open = true;
+public:
+    PatchBatch();
+    ~PatchBatch();
+    PatchBatch(const PatchBatch&) = delete;
+    PatchBatch& operator=(const PatchBatch&) = delete;
+    bool Commit();
+};
+bool StageBytes(uint8_t* at, const void* bytes, size_t n);
+void RestoreStartupSites();
 // Function hook: trampoline (the original) + jmp at the entry. *orig receives the callable original.
 bool HookFunction(const char* id, uint8_t* fn, const Ins* ins, int nins, void* detour, void** orig);
 // Mid-function detour into an asm stub. *tramp receives the relocated copy (the stub's exit).
@@ -110,11 +124,11 @@ bool Init_VehicleSets();   // vehsets.cpp: not in the original (Enhanced inlines
 
 void Spotlights_Connect(bool on);
 void Dispatch_Connect();
-void Dispatch_Disconnect();
+bool Dispatch_Disconnect();
 void Blip_Connect();
 void Blip_Disconnect();
 bool NativeHooks_Install();
-void NativeHooks_Uninstall();
+bool NativeHooks_Uninstall();
 
 RDE_EXPORT int GetHandleFromAddress(void* entity);
 RDE_EXPORT void CreateMoreBasicManagerTaskForPed(void* ped);

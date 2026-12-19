@@ -164,12 +164,16 @@ static uint64_t Hook_EH(int level) {
 
 // ---------------------------------------------------------------- connect
 void Dispatch_Connect() { g_connected = true; }
-void Dispatch_Disconnect() {
+bool Dispatch_Disconnect() {
     g_connected = false;
+    bool ok = true;
     for (int i = 0; i < NUM_SERVICES; i++) {
+        if (g_savedCode[i] == SUPPRESS_CODE) continue;
         void* fn = ServiceFn(i, VT_SUPPRESS);
-        if (fn && g_savedCode[i] != SUPPRESS_CODE) WriteBytes(fn, &g_savedCode[i], 4);
+        if (!fn || !g_game.InExec(fn) || !WriteBytes(fn, &g_savedCode[i], 4)) ok = false;
+        else g_savedCode[i] = SUPPRESS_CODE;
     }
+    return ok;
 }
 
 // ---------------------------------------------------------------- exports
@@ -225,7 +229,9 @@ RDE_EXPORT bool SetDispatchTypeSuppressed(int type, bool suppressed) {
     uint32_t& saved = g_savedCode[type];
     if (!suppressed) {
         if (saved == SUPPRESS_CODE) return false;
-        return WriteBytes(fn, &saved, 4);
+        if (!WriteBytes(fn, &saved, 4)) return false;
+        saved = SUPPRESS_CODE;
+        return true;
     }
     if (saved == SUPPRESS_CODE) saved = *fn;
     return WriteBytes(fn, &SUPPRESS_CODE, 4);
@@ -346,7 +352,7 @@ bool Init_DispatchCtrl() {
     if (!HookFunction("D_fn2", fn2, LFn2, countof(LFn2), (void*)Hook_Fn2, (void**)&o_Fn2)) return false;
     // Legacy NOPs a jbe here; clang inverted the branch, so the jne becomes an unconditional jmp (same target).
     static const uint8_t jmp[2] = { 0x90, 0xE9 };
-    if (!WriteBytes(dejcc, jmp, 2)) return false;
+    if (!StageBytes(dejcc, jmp, 2)) return false;
     if (!HookFunction("D_EH", eh, LEH, countof(LEH), (void*)Hook_EH, (void**)&o_EH)) return false;
     return true;
 }

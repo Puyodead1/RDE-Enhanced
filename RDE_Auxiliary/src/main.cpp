@@ -1,46 +1,78 @@
-// DllMain, the init sequence and ConnectSSR / DisconnectSSR. Legacy: DllMain 0x1800053F0, ConnectSSR 0x180005390,
-// DisconnectSSR 0x1800053C0. The original first loaded EasyHook64.dll / EasyHookPatch.dll and MinHook; this port
-// has its own hook layer (core.cpp), so the EasyHook DLLs are no longer needed.
+// Load inertly. The managed client must validate its dependencies before InitializeSSR.
 #include "rde.h"
+#include <mutex>
 
-static bool g_ssrConnected;   // byte_180012560
+namespace {
+std::mutex lifecycle;
+enum class State { Cold, Ready, Connected, Failed };
+State state = State::Cold;
+}
 
-// Same order and log lines as the original rdeaux.log.
 bool RdeInitAll() {
+    if (state != State::Cold) return state == State::Ready || state == State::Connected;
     LogOpen(true);
-    bool all = true;
-    auto step = [&](const char* name, bool ok) { Log("%s: %s\n", name, ok ? "success" : "FAILURE"); all &= ok; };
-    step("Spotlights", Init_Spotlights());
-    step("DispatchCtrl", Init_DispatchCtrl());
-    step("BlipCtrl", Init_BlipCtrl());
-    step("NativeAddr", Init_NativeAddr());
-    step("Spawning", Init_Spawning());
-    step("NativeHooks", Init_NativeHooks());
-    step("VehicleSets", Init_VehicleSets());   // new line, Enhanced only
+    const struct { const char* name; bool (*init)(); } modules[] = {
+        {"Spotlights", Init_Spotlights}, {"DispatchCtrl", Init_DispatchCtrl},
+        {"BlipCtrl", Init_BlipCtrl}, {"NativeAddr", Init_NativeAddr},
+        {"Spawning", Init_Spawning}, {"NativeHooks", Init_NativeHooks},
+        {"VehicleSets", Init_VehicleSets}
+    };
+    bool ok = true;
+    PatchBatch batch;
+    for (const auto& module : modules) {
+        bool result = module.init();
+        Log("%s: %s\n", module.name, result ? "success" : "FAILURE");
+        if (!result) {
+            ok = false;
+            if (!g_dryRun) break;
+        }
+    }
+    if (ok && !g_dryRun) ok = batch.Commit();
+    state = ok && !g_dryRun ? State::Ready : State::Failed;
     LogClose();
-    return all;
+    return ok;
+}
+
+// Zero means success. A failed or offline initialization can never authorize ConnectSSR.
+RDE_EXPORT int InitializeSSR() {
+    std::lock_guard<std::mutex> guard(lifecycle);
+    if (state == State::Cold) {
+        if (!GameImageInit((uint8_t*)GetModuleHandleW(nullptr))) state = State::Failed;
+        else RdeInitAll();
+    }
+    return state == State::Ready || state == State::Connected ? 0 : -1;
 }
 
 RDE_EXPORT int64_t ConnectSSR() {
-    g_ssrConnected = true;
+    std::lock_guard<std::mutex> guard(lifecycle);
+    if (state == State::Connected) return 0;
+    if (state != State::Ready || g_dryRun) return -1;
+    if (!NativeHooks_Install()) {
+        RestoreStartupSites();
+        Log("ConnectSSR: native setup failed, restart required\n");
+        state = State::Failed;
+        return -2;
+    }
     Spotlights_Connect(true);
     Dispatch_Connect();
     Blip_Connect();
-    NativeHooks_Install();
+    state = State::Connected;
     return 0;
 }
 
-RDE_EXPORT void DisconnectSSR(int64_t) {
-    g_ssrConnected = false;
+RDE_EXPORT void DisconnectSSR(int64_t token) {
+    std::lock_guard<std::mutex> guard(lifecycle);
+    if (state != State::Connected) return;
     Spotlights_Connect(false);
-    Dispatch_Disconnect();
+    bool dispatchOk = Dispatch_Disconnect();
     Blip_Disconnect();
-    NativeHooks_Uninstall();
-}
-
-BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) {
-        if (GameImageInit((uint8_t*)GetModuleHandleW(nullptr))) RdeInitAll();
+    bool hooksOk = NativeHooks_Uninstall();
+    if (token < 0 && dispatchOk && hooksOk) {
+        RestoreStartupSites();
+        state = State::Failed;
+        Log("SSR activation cancelled, restart required\n");
+        return;
     }
-    return TRUE;
+    state = dispatchOk && hooksOk ? State::Ready : State::Failed;
+    if (state == State::Failed) Log("DisconnectSSR: incomplete cleanup, restart required\n");
 }
