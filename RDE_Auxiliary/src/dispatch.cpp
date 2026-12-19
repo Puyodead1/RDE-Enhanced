@@ -1,6 +1,7 @@
 // DispatchCtrl: dispatched-entity and roadblock queues, dispatch type suppression, helicopter pilot override,
 // wanted score, manager tasks and orders. Legacy: Init_DispatchCtrl 0x1800043E0 and the exports around it.
 #include "rde.h"
+#include "dispatch_data.h"
 #include <deque>
 #include <map>
 #include <string.h>
@@ -36,21 +37,6 @@ static uint32_t g_nextPilotModel = 0xFFFFFFFF; // dword_180012008
 static uint32_t g_savedCode[NUM_SERVICES];     // xmmword_180012450.. (SUPPRESS_CODE = not saved)
 static SRWLOCK g_qLock = SRWLOCK_INIT;
 
-struct DispatchEntity { int handle, type, vehicle, tag; };
-#pragma pack(push, 1)
-struct RoadblockData {                         // 0xb4 bytes, layout read by SixStarResponse AuxRoadblockData
-    uint8_t isSpikeStrip, pedCount, vehicleCount, propCount;
-    int peds[4];                               // +0x04
-    int vehicles[4];                           // +0x14
-    int objects[5];                            // +0x24
-    int target;                                // +0x38
-    float distance;                            // +0x3c
-    uint8_t center[16];                        // +0x40
-    uint8_t spawnPoints[0x60];                 // +0x50
-    int vehicleSetHash;                        // +0xb0
-};
-#pragma pack(pop)
-static_assert(sizeof(RoadblockData) == 0xb4, "roadblock size");
 static std::deque<DispatchEntity> g_entities;
 static std::deque<RoadblockData> g_roadblocks;
 
@@ -101,16 +87,21 @@ static void Callback1(void* ent, int type, void* ent2, bool tagged) {
 }
 
 static void Callback2(uint8_t* obj, int id, const uint8_t* buf) {
-    if (!obj || !g_connected) return;
+    if (!obj || !buf || !g_connected) return;
     RoadblockData r{};
     r.isSpikeStrip = id == 2;
     // Enhanced order object: each array moved +8 against Legacy
     r.pedCount = obj[0x58];
     r.vehicleCount = obj[0x30];
     r.propCount = obj[0x88];
-    for (int i = 0; i < (int8_t)r.pedCount && i < 4; i++) r.peds[i] = GetHandleFromAddress(((void**)(obj + 0x38))[i]);
-    for (int i = 0; i < (int8_t)r.vehicleCount && i < 4; i++) r.vehicles[i] = GetHandleFromAddress(((void**)(obj + 0x10))[i]);
-    for (int i = 0; i < (int8_t)r.propCount && i < 5; i++) r.objects[i] = GetHandleFromAddress(((void**)(obj + 0x60))[i]);
+    if (!r.ValidCounts()) {
+        Log("DispatchCtrl: rejected roadblock counts %u/%u/%u\n",
+            unsigned(r.pedCount), unsigned(r.vehicleCount), unsigned(r.propCount));
+        return;
+    }
+    for (int i = 0; i < r.pedCount; i++) r.peds[i] = GetHandleFromAddress(((void**)(obj + 0x38))[i]);
+    for (int i = 0; i < r.vehicleCount; i++) r.vehicles[i] = GetHandleFromAddress(((void**)(obj + 0x10))[i]);
+    for (int i = 0; i < r.propCount; i++) r.objects[i] = GetHandleFromAddress(((void**)(obj + 0x60))[i]);
     r.target = GetHandleFromAddress(*(void**)(obj + 0xa0));
     r.distance = *(float*)(obj + 0xb4);
     memcpy(r.center, obj + 0x90, 16);

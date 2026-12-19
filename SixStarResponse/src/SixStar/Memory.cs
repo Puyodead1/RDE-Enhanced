@@ -420,35 +420,42 @@ internal static class Memory
 		{
 			return false;
 		}
+		// The ASI returns an owned record containing only values and fixed buffers.
+		AuxRoadblockData record = *auxRB;
+		ReleaseStructure(auxRB, AuxStructureType.ROADBLOCK);
+		if (!record.ValidCounts)
+		{
+			Log.Write(Log.Level.WARN, "GetNextRoadblock", "Rejected invalid roadblock counts");
+			return false;
+		}
 		roadblock = new DispatchRoadblock
 		{
-			Target = (Entity.FromHandle(auxRB->Target) as Ped),
-			Peds = new Ped[auxRB->PedCount],
-			Props = new Prop[auxRB->PropCount],
-			Vehicles = new Vehicle[auxRB->VehicleCount],
-			Position = new Vector3(auxRB->CenterPosition.X, auxRB->CenterPosition.Y, auxRB->CenterPosition.Z),
+			Target = (Entity.FromHandle(record.Target) as Ped),
+			Peds = new Ped[record.PedCount],
+			Props = new Prop[record.PropCount],
+			Vehicles = new Vehicle[record.VehicleCount],
+			Position = new Vector3(record.CenterPosition.X, record.CenterPosition.Y, record.CenterPosition.Z),
 			SpawnPoints = new Vector3[6],
-			IsSpikeStrip = (auxRB->IsSpikeStrip != 0),
-			DistanceToTarget = auxRB->DistanceToTarget
+			IsSpikeStrip = (record.IsSpikeStrip != 0),
+			DistanceToTarget = record.DistanceToTarget
 		};
-		for (int i = 0; i < auxRB->PedCount; i++)
+		for (int i = 0; i < record.PedCount; i++)
 		{
-			roadblock.Peds[i] = Entity.FromHandle(auxRB->Peds[i]) as Ped;
+			roadblock.Peds[i] = Entity.FromHandle(record.Peds[i]) as Ped;
 		}
-		for (int j = 0; j < auxRB->VehicleCount; j++)
+		for (int j = 0; j < record.VehicleCount; j++)
 		{
-			roadblock.Vehicles[j] = Entity.FromHandle(auxRB->Vehicles[j]) as Vehicle;
+			roadblock.Vehicles[j] = Entity.FromHandle(record.Vehicles[j]) as Vehicle;
 		}
-		for (int k = 0; k < auxRB->PropCount; k++)
+		for (int k = 0; k < record.PropCount; k++)
 		{
-			roadblock.Props[k] = Entity.FromHandle(auxRB->Objects[k]) as Prop;
+			roadblock.Props[k] = Entity.FromHandle(record.Objects[k]) as Prop;
 		}
 		for (int l = 0; l < 6; l++)
 		{
-			roadblock.SpawnPoints[l] = new Vector3(auxRB->SpawnPoints[4 * l], auxRB->SpawnPoints[4 * l + 1], auxRB->SpawnPoints[4 * l + 2]);
+			roadblock.SpawnPoints[l] = new Vector3(record.SpawnPoints[4 * l], record.SpawnPoints[4 * l + 1], record.SpawnPoints[4 * l + 2]);
 		}
-		roadblock.VehicleSetName = VehicleSetController.GetVehicleSetNameFromHash(auxRB->VehicleSetHash);
-		ReleaseStructure(auxRB, AuxStructureType.ROADBLOCK);
+		roadblock.VehicleSetName = VehicleSetController.GetVehicleSetNameFromHash(record.VehicleSetHash);
 		return true;
 	}
 
