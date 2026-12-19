@@ -60,19 +60,30 @@ RDE_EXPORT int64_t ConnectSSR() {
     return 0;
 }
 
-RDE_EXPORT void DisconnectSSR(int64_t token) {
+RDE_EXPORT int DisconnectSSRChecked(int64_t token) {
     std::lock_guard<std::mutex> guard(lifecycle);
-    if (state != State::Connected) return;
+    if (state == State::Failed) return -1;
+    if (state != State::Connected) return 0;
+
     Spotlights_Connect(false);
-    bool dispatchOk = Dispatch_Disconnect();
+    const bool dispatchOk = Dispatch_Disconnect();
     Blip_Disconnect();
-    bool hooksOk = NativeHooks_Uninstall();
-    if (token < 0 && dispatchOk && hooksOk) {
-        RestoreStartupSites();
+    const bool hooksOk = NativeHooks_Uninstall();
+    if (!dispatchOk || !hooksOk) {
         state = State::Failed;
-        Log("SSR activation cancelled, restart required\n");
-        return;
+        Log("DisconnectSSR: incomplete cleanup, restart required\n");
+        return -1;
     }
-    state = dispatchOk && hooksOk ? State::Ready : State::Failed;
-    if (state == State::Failed) Log("DisconnectSSR: incomplete cleanup, restart required\n");
+    if (token < 0) {
+        state = State::Failed;
+        const bool restored = RestoreStartupSites();
+        Log("SSR activation or cleanup cancelled, restart required\n");
+        return restored ? 0 : -1;
+    }
+    state = State::Ready;
+    return 0;
+}
+
+RDE_EXPORT void DisconnectSSR(int64_t token) {
+    DisconnectSSRChecked(token);
 }

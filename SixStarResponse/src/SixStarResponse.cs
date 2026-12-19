@@ -231,6 +231,10 @@ public class SixStarResponse : Script
 
 	private static long Token;
 
+	private static bool RestartRequired;
+
+	private static bool ShutdownInProgress;
+
 	private static readonly HashSet<Vehicle> FocusTrackVehicles = new HashSet<Vehicle>();
 
 	public static bool SixStarsEnabled => SixStarPedsKilledThreshold >= 0;
@@ -351,6 +355,7 @@ public class SixStarResponse : Script
 
 	private static bool EnableScript()
 	{
+		if (RestartRequired || ShutdownInProgress) return false;
 		if (!ScriptDisabled) return true;
 		Token = Memory.ConnectSSR();
 		if (Token != 0) return false;
@@ -371,48 +376,114 @@ public class SixStarResponse : Script
 		}
 		catch (Exception ex)
 		{
-			try { VehicleSetController.Unhook(); }
-			catch (Exception cleanup) { Log.Write(Log.Level.ERROR, "Vehicle cleanup", cleanup.ToString()); }
-			try { if (overridesStarted) NativeOverrideControl.Disconnect(); }
-			catch (Exception cleanup) { Log.Write(Log.Level.ERROR, "Override cleanup", cleanup.ToString()); }
-			finally { Memory.DisconnectSSR(-1); } // failed activation, also undo startup sites
+			RestartRequired = true;
+			var failures = new List<string>();
+			TryCleanup(failures, "Vehicle sets", VehicleSetController.Unhook);
+			if (overridesStarted)
+				TryCleanup(failures, "Native overrides", NativeOverrideControl.Disconnect);
+			DisconnectNative(failures, -1);
+			ReportCleanupFailures(failures);
 			Log.Write(Log.Level.ERROR, "EnableScript", ex.ToString());
 			return false;
 		}
 	}
 
+	private static void TryCleanup(List<string> failures, string operation, Action action)
+	{
+		try
+		{
+			action();
+		}
+		catch (Exception ex)
+		{
+			failures.Add(operation + ": " + ex);
+		}
+	}
+
+	private static void DisconnectNative(List<string> failures, long token)
+	{
+		TryCleanup(failures, "Native disconnect", () =>
+		{
+			int status;
+			try
+			{
+				status = Memory.DisconnectSSRChecked(token);
+			}
+			catch (EntryPointNotFoundException)
+			{
+				Memory.DisconnectSSR(-1);
+				throw new InvalidOperationException("The native module cannot confirm cleanup. Use the matching build.");
+			}
+			if (status != 0)
+				throw new InvalidOperationException("Native cleanup failed with status " + status);
+		});
+	}
+
+	private static void ReportCleanupFailures(List<string> failures)
+	{
+		foreach (string failure in failures)
+			Log.Write(Log.Level.ERROR, "SSR cleanup", failure);
+		if (failures.Count != 0)
+			Log.Write(Log.Level.ERROR, "SSR cleanup", "Incomplete cleanup. Restart the game before enabling SSR.");
+	}
+
+	private static void RestoreDispatchService(DispatchType type)
+	{
+		if (!Memory.SetDispatchTypeSuppressed(type, isEnabled: false))
+			throw new InvalidOperationException("Could not restore " + type);
+	}
+
 	private static void DisableScript(bool bCleanSpawnQueue = false)
 	{
-		if (ScriptDisabled)
+		if (ScriptDisabled || ShutdownInProgress) return;
+
+		ShutdownInProgress = true;
+		ScriptDisabled = true;
+		var failures = new List<string>();
+		try
 		{
-			return;
-		}
-		Me.WantedLevel = 0;
-		AI_Controller.StopAll();
-		BlipManager.UntrackAll();
-		StopPoliceFocusWillTrackOnAllVehicles();
-		VehicleSetController.Unhook();
-		NativeOverrideControl.Disconnect();
-		Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceAutomobile, isEnabled: false);
-		Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceBoat, isEnabled: false);
-		Memory.SetDispatchTypeSuppressed(DispatchType.DT_SwatAutomobile, isEnabled: false);
-		Memory.SetBlipControlEnabled(isEnabled: false);
-		Memory.DisconnectSSR(Token);
-		if (bCleanSpawnQueue)
-		{
-			SpawnQueue.ClearSpawnQueue();
-			foreach (Spawned value in EntityMonitor.SpawnedVehicles.Values)
+			TryCleanup(failures, "Wanted level", () => Me.WantedLevel = 0);
+			TryCleanup(failures, "AI", AI_Controller.StopAll);
+			TryCleanup(failures, "Blips", BlipManager.UntrackAll);
+			TryCleanup(failures, "Police focus", StopPoliceFocusWillTrackOnAllVehicles);
+			TryCleanup(failures, "Vehicle sets", VehicleSetController.Unhook);
+			TryCleanup(failures, "Native overrides", NativeOverrideControl.Disconnect);
+			TryCleanup(failures, "Police automobiles", () => RestoreDispatchService(DispatchType.DT_PoliceAutomobile));
+			TryCleanup(failures, "Police boats", () => RestoreDispatchService(DispatchType.DT_PoliceBoat));
+			TryCleanup(failures, "SWAT automobiles", () => RestoreDispatchService(DispatchType.DT_SwatAutomobile));
+			TryCleanup(failures, "Blip control", () =>
 			{
-				DeleteQueue.MoveToDeleteQueue(value);
+				if (!Memory.SetBlipControlEnabled(isEnabled: false))
+					throw new InvalidOperationException("Could not restore blip control");
+			});
+			if (bCleanSpawnQueue)
+			{
+				TryCleanup(failures, "Spawn queue", () => SpawnQueue.ClearSpawnQueue());
+				Spawned[] vehicles = Array.Empty<Spawned>();
+				TryCleanup(failures, "Spawned vehicle list", () => vehicles = EntityMonitor.SpawnedVehicles.Values.ToArray());
+				foreach (Spawned vehicle in vehicles)
+					TryCleanup(failures, "Spawned vehicle", () => DeleteQueue.MoveToDeleteQueue(vehicle));
 			}
 		}
-		ScriptDisabled = true;
+		finally
+		{
+			try
+			{
+				DisconnectNative(failures, failures.Count == 0 ? Token : -1);
+				RestartRequired |= failures.Count != 0;
+			}
+			finally
+			{
+				ShutdownInProgress = false;
+			}
+		}
+		ReportCleanupFailures(failures);
 	}
 
 	private static void OnAbort(object sender, EventArgs e)
 	{
-		Log.Write(Log.Level.ERROR, "SixStarResponse", "Aborted = true");
 		DisableScript();
+		Log.Write(Log.Level.ERROR, "SixStarResponse", "Aborted = true");
 	}
 
 	private static void OnKeyDown(object sender, KeyEventArgs e)

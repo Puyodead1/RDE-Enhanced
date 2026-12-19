@@ -140,6 +140,9 @@ internal static class Memory
 	public static extern void DisconnectSSR(long token);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	public static extern int DisconnectSSRChecked(long token);
+
+	[DllImport("RDE_Auxiliary.asi")]
 	[return: MarshalAs(UnmanagedType.I1)]
 	private unsafe static extern bool GetNextDispatchEntity(DispatchEntity* entity);
 

@@ -259,7 +259,10 @@ static void RestoreFrom(size_t mark) {
     }
 }
 
-void RestoreStartupSites() { RestoreFrom(0); }
+bool RestoreStartupSites() {
+    RestoreFrom(0);
+    return g_saved.empty();
+}
 
 PatchBatch::~PatchBatch() {
     if (!open) return;

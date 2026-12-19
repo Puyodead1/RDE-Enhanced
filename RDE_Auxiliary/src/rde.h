@@ -64,7 +64,7 @@ public:
     bool Commit();
 };
 bool StageBytes(uint8_t* at, const void* bytes, size_t n);
-void RestoreStartupSites();
+bool RestoreStartupSites();
 // Function hook: trampoline (the original) + jmp at the entry. *orig receives the callable original.
 bool HookFunction(const char* id, uint8_t* fn, const Ins* ins, int nins, void* detour, void** orig);
 // Mid-function detour into an asm stub. *tramp receives the relocated copy (the stub's exit).

@@ -17,7 +17,7 @@ static bool TestProtect(void* p, size_t, DWORD, DWORD* old) {
 #include "dispatch_data.h"
 
 static int calls, failAt, effects, installs, removes;
-static bool installOK, removeOK;
+static bool installOK, removeOK, dispatchOK;
 static uint8_t scratch[256];
 static void* original;
 static bool step() {
@@ -35,7 +35,7 @@ bool Init_NativeHooks() { return step(); }
 bool Init_VehicleSets() { return step(); }
 void Spotlights_Connect(bool enabled) { effects += enabled ? 1 : -1; }
 void Dispatch_Connect() { ++effects; }
-bool Dispatch_Disconnect() { --effects; return true; }
+bool Dispatch_Disconnect() { --effects; return dispatchOK; }
 void Blip_Connect() { ++effects; }
 void Blip_Disconnect() { --effects; }
 bool NativeHooks_Install() { ++installs; return installOK; }
@@ -48,7 +48,7 @@ static void reset() {
     state = State::Cold;
     g_saved.clear();
     calls = failAt = effects = installs = removes = 0;
-    installOK = removeOK = true;
+    installOK = removeOK = dispatchOK = true;
 }
 static bool untouched() {
     for (auto x : scratch) if (x != 0x50) return false;
@@ -139,17 +139,34 @@ int main() {
     puts("PASS connected_despite_hook_failure");
     reset();
     assert(RdeInitAll() && ConnectSSR()==0);
-    DisconnectSSR(-1);
+    assert(DisconnectSSRChecked(-1)==0);
+    assert(DisconnectSSRChecked(-1)<0 && removes==1);
     assert(untouched() && g_saved.empty() && !effects && ConnectSSR()<0);
     puts("PASS managed_activation_cancelled");
     reset();
     assert(RdeInitAll() && calls==7 && ConnectSSR()==0 && ConnectSSR()==0 && installs==1 && effects==3);
-    DisconnectSSR(0); DisconnectSSR(0);
+    DisconnectSSR(0);
+    assert(DisconnectSSRChecked(0)==0);
     assert(!effects && removes==1 && ConnectSSR()==0 && effects==3 && installs==2);
     puts("PASS connect_disconnect_reconnect");
     removeOK=false;
-    DisconnectSSR(0);
-    assert(state==State::Failed && ConnectSSR()<0 && !effects);
-    puts("PASS incomplete_cleanup_blocks_reconnect");
+    assert(DisconnectSSRChecked(0)<0);
+    assert(state==State::Failed && ConnectSSR()<0 && !effects && removes==2);
+    puts("PASS incomplete_hook_cleanup_blocks_reconnect");
+
+    reset();
+    assert(DisconnectSSRChecked(0)==0 && state==State::Cold && !removes);
+    assert(RdeInitAll() && ConnectSSR()==0);
+    dispatchOK=false;
+    assert(DisconnectSSRChecked(-1)<0 && state==State::Failed && removes==1 && !effects);
+    assert(!g_saved.empty() && ConnectSSR()<0);
+    puts("PASS failed_dispatch_cleanup_still_attempts_hook_cleanup");
+
+    reset();
+    assert(RdeInitAll() && ConnectSSR()==0);
+    reject=scratch+4;
+    assert(DisconnectSSRChecked(-1)<0 && state==State::Failed && removes==1 && !effects);
+    assert(g_saved.size()==1 && g_saved[0].at==scratch+4 && ConnectSSR()<0);
+    puts("PASS incomplete_startup_restoration_preserves_record");
     return 0;
 }
