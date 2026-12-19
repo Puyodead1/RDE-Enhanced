@@ -6,9 +6,10 @@
 // N_1: Legacy hooked the game's native registration (0x1675ce4) to collect hash -> handler and the main thread's TLS.
 // Enhanced registers natives the same way (rage::scrCommandHash, s_CommandHash), but nothing there is worth hooking,
 // so this port reads the finished table instead: N_1 finds the bucket array through the script-program native
-// resolver (scrThread::Validate inlined, which does the same lookup), and BuildNativeTable walks it the first time a
+// resolver (scrThread::Validate inlined, which does the same lookup), and NativeTable walks it the first time a
 // hash is asked for (ConnectSSR, long after registration). The TLS is taken in the UI tick (blip.cpp).
 #include "rde.h"
+#include "native_table.h"
 #include <map>
 #include <vector>
 #include <psapi.h>
@@ -31,40 +32,7 @@ TlsSwap::TlsSwap() : saved(__readgsqword(0x58)) { if (g_mainTls) __writegsqword(
 TlsSwap::~TlsSwap() { __writegsqword(0x58, saved); }
 
 // ---------------------------------------------------------------- native table (N_1)
-static std::map<uint64_t, void*> g_nativeByHash;   // qword_1800125A0
-static std::map<void*, uint64_t> g_hashByNative;   // qword_1800125B0
-
-// rage::scrCommandHash<scrCmd>::Bucket, same layout as Legacy:
-//   +0x00 sysObfuscated<Bucket*>  next      +0x10 scrCmd Data[7]
-//   +0x48 sysObfuscated<u32>      count     +0x54 sysObfuscated<u64> hashes[7] (0x10 each)
-// sysObfuscated<T,false> is { u32 data[sizeof T / 4]; u32 xor; u32 mutate; }, each word = data ^ xor ^ (u32)this.
-static uint32_t ObfGet32(const uint8_t* p) {
-    return *(const uint32_t*)p ^ *(const uint32_t*)(p + 4) ^ (uint32_t)(uintptr_t)p;
-}
-static uint64_t ObfGet64(const uint8_t* p) {
-    uint32_t x = *(const uint32_t*)(p + 8) ^ (uint32_t)(uintptr_t)p;
-    return (uint64_t)(*(const uint32_t*)p ^ x) | ((uint64_t)(*(const uint32_t*)(p + 4) ^ x) << 32);
-}
-
-static void BuildNativeTable() {
-    if (!game::commandBuckets || !g_nativeByHash.empty()) return;
-    size_t buckets = 0;
-    for (int b = 0; b < 256; b++) {
-        int guard = 0;
-        for (const uint8_t* k = game::commandBuckets[b]; k && guard < 4096; k = (const uint8_t*)ObfGet64(k), guard++) {
-            buckets++;
-            uint32_t n = ObfGet32(k + 0x48);
-            if (n > 7) { Log("NativeAddr: bad bucket count %u at %p\n", n, k); break; }
-            for (uint32_t i = 0; i < n; i++) {
-                uint64_t hash = ObfGet64(k + 0x54 + 0x10 * i);
-                void* handler = *(void* const*)(k + 0x10 + 8 * i);
-                g_nativeByHash[hash] = handler;
-                g_hashByNative[handler] = hash;
-            }
-        }
-    }
-    Log("NativeAddr: %zu natives in %zu buckets\n", g_nativeByHash.size(), buckets);
-}
+static NativeTable nativeTable;
 
 // ---------------------------------------------------------------- exports
 RDE_EXPORT int GetHandleFromAddress(void* entity) {
@@ -84,9 +52,8 @@ RDE_EXPORT void ResetPedRelationshipGroup(void* ped) {
 
 // ScriptHookV keeps (original hash, current hash) pairs; walk forward from the original until a hash the game
 // registered. Same scan as Legacy.
-RDE_EXPORT uint64_t TranslateHash(uint64_t hash) {
-    BuildNativeTable();
-    if (g_nativeByHash.empty()) return 0;
+static uint64_t TranslateRegisteredHash(const NativeTable::Index& index, uint64_t hash) {
+    if (!hash) return 0;
     HMODULE shv = GetModuleHandleW(L"ScriptHookV.dll");
     MODULEINFO mi{};
     if (!shv || !K32GetModuleInformation(GetCurrentProcess(), shv, &mi, sizeof mi)) return 0;
@@ -96,15 +63,22 @@ RDE_EXPORT uint64_t TranslateHash(uint64_t hash) {
     for (size_t i = 0; i < n; i++) {
         uint64_t v = p[i];
         if (!found) { if (v != hash) continue; found = true; }
-        if (g_nativeByHash.count(v)) return v;
+        if (index.count(v)) return v;
         if (!v) return 0;
     }
     return 0;
 }
 
+RDE_EXPORT uint64_t TranslateHash(uint64_t hash) {
+    const auto* index = nativeTable.Get();
+    return index ? TranslateRegisteredHash(*index, hash) : 0;
+}
+
 RDE_EXPORT void* GetNativeAddress(uint64_t hash) {
-    auto it = g_nativeByHash.find(TranslateHash(hash));
-    return it == g_nativeByHash.end() ? nullptr : it->second;
+    const auto* index = nativeTable.Get();
+    if (!index) return nullptr;
+    const auto it = index->find(TranslateRegisteredHash(*index, hash));
+    return it == index->end() ? nullptr : it->second;
 }
 
 // ---------------------------------------------------------------- native call context
@@ -288,5 +262,6 @@ bool Init_NativeAddr() {
     if (uint8_t* p = (uint8_t*)need(FindUnique("N_1",
             "4c 8d 0d ?? ?? ?? ?? 4c 8d 15 ?? ?? ?? ?? 45 31 f6 eb ?? 0f 1f 40 00 48 8b 54 17 10"), "N_1 command hash"))
         game::commandBuckets = (uint8_t**)Rel32Target(p, 3, 7);
+    if (ok && !g_dryRun) nativeTable.Bind(game::commandBuckets);
     return ok;
 }
