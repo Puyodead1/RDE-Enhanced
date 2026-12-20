@@ -106,16 +106,35 @@ int main() {
     assert(!install() && !original && g_saved.empty() && untouched());
     puts("PASS install_failure_publishes_original");
     reset();
+    void* continuation = nullptr;
+    void* neverApplied = nullptr;
     {
         PatchBatch batch;
-        assert(install() && untouched());
-        uint8_t second[]={3,4};
-        assert(StageBytes(scratch+80,second,2));
+        assert(install() && original && untouched());
+        continuation = original;
+        assert(HookFunctionAuto("second", scratch+80, scratch+144, &neverApplied));
+        assert(neverApplied);
         reject=scratch+80;
         assert(!batch.Commit());
     }
-    assert(!original && g_saved.empty() && untouched());
-    puts("PASS failed_batch_restores_earlier_sites");
+    // Model the late pointer read by a stub returning after rollback.
+    if (original != continuation || neverApplied || !g_saved.empty() || !untouched()) {
+        puts("FAIL partial_batch_continuation_lifetime");
+        return 1;
+    }
+    puts("PASS partial_batch_continuation_lifetime");
+    reset();
+    {
+        PatchBatch batch;
+        assert(install() && original);
+        continuation = original;
+        assert(batch.Commit());
+    }
+    reject = scratch;
+    assert(!RestoreStartupSites() && original == continuation && g_saved.size() == 1);
+    reject = nullptr;
+    assert(RestoreStartupSites() && original == continuation && untouched());
+    puts("PASS startup_restore_retry_keeps_continuation");
     reset();
     {
         PatchBatch batch;

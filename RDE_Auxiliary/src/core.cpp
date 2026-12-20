@@ -254,7 +254,9 @@ static void RestoreFrom(size_t mark) {
             Log("Rollback incomplete, restart required\n");
             continue; // retain the record and original for recovery
         }
-        if (item.output) *item.output = nullptr;
+        // Restoring the entry cannot retire a stub already in flight. Keep its
+        // continuation published for the lifetime of the trampoline.
+        if (!item.applied && item.output) *item.output = nullptr;
         g_saved.erase(g_saved.begin() + (i - 1));
     }
 }
