@@ -3,9 +3,15 @@ using GTA.Math;
 
 namespace SixStar.Objects.Unsafe;
 
-[StructLayout(LayoutKind.Sequential, Size = 96)]
+[StructLayout(LayoutKind.Sequential, Size = 180)]
 internal struct AuxRoadblockData
 {
+	private const int MaxPeds = 4;
+	private const int MaxVehicles = 4;
+	private const int MaxProps = 5;
+
+	internal bool ValidCounts => PedCount <= MaxPeds && VehicleCount <= MaxVehicles && PropCount <= MaxProps;
+
 	public byte IsSpikeStrip;
 
 	public byte PedCount;
@@ -14,11 +20,11 @@ internal struct AuxRoadblockData
 
 	public byte PropCount;
 
-	public unsafe fixed int Peds[4];
+	public unsafe fixed int Peds[MaxPeds];
 
-	public unsafe fixed int Vehicles[4];
+	public unsafe fixed int Vehicles[MaxVehicles];
 
-	public unsafe fixed int Objects[5];
+	public unsafe fixed int Objects[MaxProps];
 
 	public int Target;
 

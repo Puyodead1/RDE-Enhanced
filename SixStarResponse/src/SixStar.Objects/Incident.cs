@@ -234,29 +234,26 @@ public class Incident
 	private Spawned CreateHelicopterSpawnItem(SpawnType type)
 	{
 		VehicleGroupSpawnInfo spawnInfo;
-		DispatchGroup dispatchGroup;
+		IEnumerable<DispatchGroup> dispatchGroups;
 		switch (type)
 		{
 		case SpawnType.PoliceHelicopter:
-			if (ActiveDispatch.WantedResponse.PoliceHelicopter.Count == 0)
-			{
-				return null;
-			}
 			spawnInfo = PoliceHeliSpawnInfo;
-			dispatchGroup = ActiveDispatch.WantedResponse.PoliceHelicopter.RandomElement();
+			dispatchGroups = ActiveDispatch.WantedResponse.PoliceHelicopter;
 			break;
 		case SpawnType.SwatHelicopter:
-			if (ActiveDispatch.WantedResponse.SwatHelicopter.Count == 0)
-			{
-				return null;
-			}
 			spawnInfo = SwatHeliSpawnInfo;
-			dispatchGroup = ActiveDispatch.WantedResponse.SwatHelicopter.RandomElement();
+			dispatchGroups = ActiveDispatch.WantedResponse.SwatHelicopter;
 			break;
 		default:
 			return null;
 		}
-		VehicleSpawnInfo vInfo = dispatchGroup.VehicleInfos.RandomElement();
+		var candidates = dispatchGroups.Select(group =>
+			DispatchVehicleSelection.AvailableVehicles(group.VehicleInfos, DispatchVehicleSelection.IsAvailable))
+			.Where(vehicles => vehicles.Length > 0).ToArray();
+		if (candidates.Length == 0)
+			return null;
+		VehicleSpawnInfo vInfo = candidates.RandomElement().RandomElement();
 		int createAt = SpawnQueue.CalculateSpawnTime(spawnInfo, respawn: false);
 		Spawned spawned = new Spawned(vInfo, createAt, null, null, null, this, type);
 		if (!SpawnQueue.CanSpawnQueuedItem(spawned))

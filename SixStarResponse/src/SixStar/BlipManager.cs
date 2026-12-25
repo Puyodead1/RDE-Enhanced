@@ -142,10 +142,12 @@ public class BlipManager : Script
 	private static bool UseHookForUIUpdate => UIHook.IsThreadRunning("BlipManager");
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	private static extern bool SuppressBlipsForPointer(IntPtr ptr);
 
 	[DllImport("RDE_Auxiliary.asi")]
-	private static extern uint ClearBlipPointerSuppressionList();
+	[return: MarshalAs(UnmanagedType.I1)]
+	private static extern bool ClearBlipPointerSuppressionList();
 
 	public BlipManager()
 	{

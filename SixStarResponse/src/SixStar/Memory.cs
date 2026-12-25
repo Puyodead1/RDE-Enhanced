@@ -74,8 +74,6 @@ internal static class Memory
 		public IntPtr CPathFind_ThePaths;
 	}
 
-	private static readonly Dictionary<IntPtr, Entity> ScriptEntityCache;
-
 	private static readonly MethodInfo GetEntityHandleFromAddress;
 
 	private static readonly MethodInfo FindCModelInfo;
@@ -96,33 +94,43 @@ internal static class Memory
 	public static extern int AddSearchlightInfo(ref SearchLightInfo Parameters);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	public static extern bool ApplySearchlightInfoToModel(int ModelHash, int SearchlightIndex);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	public static extern bool ReplaceSearchlightInfo(int SearchlightIndex, ref SearchLightInfo NewParameters);
 
 	[DllImport("RDE_Auxiliary.asi")]
-	public static extern bool SetDispatchTypeSuppressed(DispatchType type, bool isEnabled);
+	[return: MarshalAs(UnmanagedType.I1)]
+	public static extern bool SetDispatchTypeSuppressed(DispatchType type, [MarshalAs(UnmanagedType.I1)] bool isEnabled);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	public static extern bool IsDispatchTypeSuppressed(DispatchType type);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	public static extern bool IsDispatchTypeEnabled(DispatchType type);
 
 	[DllImport("RDE_Auxiliary.asi")]
-	public static extern bool SetBlipControlEnabled(bool isEnabled);
+	[return: MarshalAs(UnmanagedType.I1)]
+	public static extern bool SetBlipControlEnabled([MarshalAs(UnmanagedType.I1)] bool isEnabled);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	public static extern bool IsBlipControlEnabled();
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	public static extern bool SuppressBlipsForHash(int hash);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	public static extern bool UnsuppressBlipsForHash(int hash);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	public static extern bool ClearBlipSuppressionList();
 
 	[DllImport("RDE_Auxiliary.asi")]
@@ -132,6 +140,10 @@ internal static class Memory
 	public static extern void DisconnectSSR(long token);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	public static extern int DisconnectSSRChecked(long token);
+
+	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	private unsafe static extern bool GetNextDispatchEntity(DispatchEntity* entity);
 
 	[DllImport("RDE_Auxiliary.asi")]
@@ -156,6 +168,7 @@ internal static class Memory
 	private static extern void CreateMoreBasicManagerTaskForPed(IntPtr pedAddr);
 
 	[DllImport("RDE_Auxiliary.asi")]
+	[return: MarshalAs(UnmanagedType.I1)]
 	private unsafe static extern bool CreatePedGroup(IntPtr* peds, uint nPeds);
 
 	[DllImport("kernel32.dll")]
@@ -163,49 +176,24 @@ internal static class Memory
 
 	static Memory()
 	{
-		ScriptEntityCache = new Dictionary<IntPtr, Entity>(130);
 		Offsets = Setup_Offsets();
 		Functions = Setup_Functions();
 		Pointers = Setup_Pointers();
-		GetEntityHandleFromAddress = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault((Assembly a) => a.GetName().Name == "ScriptHookVDotNet")?.GetType("SHVDN.NativeMemory")?.GetMethod("GetEntityHandleFromAddress");
-		FindCModelInfo = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault((Assembly a) => a.GetName().Name == "ScriptHookVDotNet")?.GetType("SHVDN.NativeMemory")?.GetMethod("FindCModelInfo", BindingFlags.Static | BindingFlags.NonPublic);
+		Type nativeMemory = AppDomain.CurrentDomain.GetAssemblies()
+			.FirstOrDefault(a => a.GetName().Name == "ScriptHookVDotNet")?.GetType("SHVDN.NativeMemory");
+		GetEntityHandleFromAddress = nativeMemory?.GetMethod("GetEntityHandleFromAddress",
+			BindingFlags.Static | BindingFlags.Public, null, new[] { typeof(IntPtr) }, null);
+		FindCModelInfo = nativeMemory?.GetMethod("FindCModelInfo",
+			BindingFlags.Static | BindingFlags.NonPublic, null, new[] { typeof(int) }, null);
 	}
 
-	public static void VerifyPatterns()
+	[DllImport("RDE_Auxiliary.asi")]
+	public static extern int InitializeSSR();
+
+	public static bool VerifyPatterns()
 	{
-		FieldInfo[] fields = Offsets.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public);
-		foreach (FieldInfo field in fields)
-		{
-			object value = field.GetValue(Offsets);
-			if (!(value is int) || (int)value == 0)
-			{
-				PrintError(field.Name);
-			}
-		}
-		fields = Functions.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public);
-		foreach (FieldInfo field2 in fields)
-		{
-			if (field2.GetValue(Functions) == null)
-			{
-				PrintError(field2.Name);
-			}
-		}
-		fields = Pointers.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public);
-		foreach (FieldInfo field3 in fields)
-		{
-			if (!(field3.GetValue(Pointers) is IntPtr ptr) || ptr == IntPtr.Zero)
-			{
-				PrintError(field3.Name);
-			}
-		}
-		if (GetEntityHandleFromAddress == null)
-		{
-			Log.Write(print: true, Log.Level.ERROR, "VerifyMemoryPatterns", "GetEntityHandleFromAddress was not found inside SHVDN assembly!");
-		}
-		static void PrintError(string name)
-		{
-			Log.Write(print: true, Log.Level.ERROR, "VerifyMemoryPatterns", "Pattern for " + name + " was not found!");
-		}
+		return StartupChecks.Validate(Offsets, Functions, Pointers, GetEntityHandleFromAddress, FindCModelInfo,
+			name => Log.Write(print: true, Log.Level.ERROR, "VerifyMemoryPatterns", "Missing or invalid dependency " + name));
 	}
 
 	// Enhanced (GTA5_Enhanced.exe) patterns, mapped from the Legacy 1.0.3889 ones. Each one hits exactly once in the
@@ -330,44 +318,22 @@ internal static class Memory
 		return false;
 	}
 
-	private static void AddEntityAddressToCache(IntPtr address, Entity entity)
-	{
-		if (entity == null)
-		{
-			return;
-		}
-		ScriptEntityCache[address] = entity;
-		if (ScriptEntityCache.Count <= 128)
-		{
-			return;
-		}
-		foreach (KeyValuePair<IntPtr, Entity> entry in ScriptEntityCache.ToList())
-		{
-			if (!entry.Value.IsUsable())
-			{
-				ScriptEntityCache.Remove(entry.Key);
-			}
-		}
-	}
-
 	public static Entity GetEntityFromAddress(IntPtr address)
 	{
 		if (address == IntPtr.Zero)
 		{
 			return null;
 		}
-		if (ScriptEntityCache.TryGetValue(address, out var entity))
-		{
-			return entity;
-		}
 		if (!IsAddressReadable(address))
 		{
 			Log.Write(print: true, Log.Level.WARN, "GetEntityFromAddress", "Corrupt address found: " + address.ToString("X"));
 			return null;
 		}
-		entity = Entity.FromHandle((int)(GetEntityHandleFromAddress?.Invoke(null, new object[1] { address }) ?? ((object)0)));
-		AddEntityAddressToCache(address, entity);
-		return entity;
+		// The game can reuse an address after the previous entity despawns.
+		int handle = (int)(GetEntityHandleFromAddress?.Invoke(null, new object[] { address }) ?? 0);
+		if (handle == 0) return null;
+		Entity entity = Entity.FromHandle(handle);
+		return entity != null && entity.Handle == handle && entity.MemoryAddress == address ? entity : null;
 	}
 
 	public static IntPtr GetModelMemoryAddress(Model model)
@@ -420,35 +386,42 @@ internal static class Memory
 		{
 			return false;
 		}
+		// The ASI returns an owned record containing only values and fixed buffers.
+		AuxRoadblockData record = *auxRB;
+		ReleaseStructure(auxRB, AuxStructureType.ROADBLOCK);
+		if (!record.ValidCounts)
+		{
+			Log.Write(Log.Level.WARN, "GetNextRoadblock", "Rejected invalid roadblock counts");
+			return false;
+		}
 		roadblock = new DispatchRoadblock
 		{
-			Target = (Entity.FromHandle(auxRB->Target) as Ped),
-			Peds = new Ped[auxRB->PedCount],
-			Props = new Prop[auxRB->PropCount],
-			Vehicles = new Vehicle[auxRB->VehicleCount],
-			Position = new Vector3(auxRB->CenterPosition.X, auxRB->CenterPosition.Y, auxRB->CenterPosition.Z),
+			Target = (Entity.FromHandle(record.Target) as Ped),
+			Peds = new Ped[record.PedCount],
+			Props = new Prop[record.PropCount],
+			Vehicles = new Vehicle[record.VehicleCount],
+			Position = new Vector3(record.CenterPosition.X, record.CenterPosition.Y, record.CenterPosition.Z),
 			SpawnPoints = new Vector3[6],
-			IsSpikeStrip = (auxRB->IsSpikeStrip != 0),
-			DistanceToTarget = auxRB->DistanceToTarget
+			IsSpikeStrip = (record.IsSpikeStrip != 0),
+			DistanceToTarget = record.DistanceToTarget
 		};
-		for (int i = 0; i < auxRB->PedCount; i++)
+		for (int i = 0; i < record.PedCount; i++)
 		{
-			roadblock.Peds[i] = Entity.FromHandle(auxRB->Peds[i]) as Ped;
+			roadblock.Peds[i] = Entity.FromHandle(record.Peds[i]) as Ped;
 		}
-		for (int j = 0; j < auxRB->VehicleCount; j++)
+		for (int j = 0; j < record.VehicleCount; j++)
 		{
-			roadblock.Vehicles[j] = Entity.FromHandle(auxRB->Vehicles[j]) as Vehicle;
+			roadblock.Vehicles[j] = Entity.FromHandle(record.Vehicles[j]) as Vehicle;
 		}
-		for (int k = 0; k < auxRB->PropCount; k++)
+		for (int k = 0; k < record.PropCount; k++)
 		{
-			roadblock.Props[k] = Entity.FromHandle(auxRB->Objects[k]) as Prop;
+			roadblock.Props[k] = Entity.FromHandle(record.Objects[k]) as Prop;
 		}
 		for (int l = 0; l < 6; l++)
 		{
-			roadblock.SpawnPoints[l] = new Vector3(auxRB->SpawnPoints[4 * l], auxRB->SpawnPoints[4 * l + 1], auxRB->SpawnPoints[4 * l + 2]);
+			roadblock.SpawnPoints[l] = new Vector3(record.SpawnPoints[4 * l], record.SpawnPoints[4 * l + 1], record.SpawnPoints[4 * l + 2]);
 		}
-		roadblock.VehicleSetName = VehicleSetController.GetVehicleSetNameFromHash(auxRB->VehicleSetHash);
-		ReleaseStructure(auxRB, AuxStructureType.ROADBLOCK);
+		roadblock.VehicleSetName = VehicleSetController.GetVehicleSetNameFromHash(record.VehicleSetHash);
 		return true;
 	}
 

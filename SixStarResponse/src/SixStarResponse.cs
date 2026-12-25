@@ -231,6 +231,10 @@ public class SixStarResponse : Script
 
 	private static long Token;
 
+	private static bool RestartRequired;
+
+	private static bool ShutdownInProgress;
+
 	private static readonly HashSet<Vehicle> FocusTrackVehicles = new HashSet<Vehicle>();
 
 	public static bool SixStarsEnabled => SixStarPedsKilledThreshold >= 0;
@@ -313,6 +317,11 @@ public class SixStarResponse : Script
 		Log.Write(Log.Level.INFO, "", "--------------------------------------");
 		Log.Write(Log.Level.INFO, "", "--------------------------------------");
 		Log.WriteBuffer(Log.Level.INFO);
+		if (!Memory.VerifyPatterns())
+		{
+			Log.Write(Log.Level.ERROR, "Startup", "Required patterns or SHVDNE methods unavailable. SSR disabled.");
+			return;
+		}
 		ReadXML.GetLoadOutData();
 		ReadXML.GetPedData();
 		ReadXML.GetVehicleData();
@@ -327,8 +336,11 @@ public class SixStarResponse : Script
 		ReadXML.GetDispatchGroups();
 		ReadXML.GetDispatchLocations();
 		ReadXML.GetScriptReplacements();
-		Memory.VerifyPatterns();
-		EnableScript();
+		if (Memory.InitializeSSR() != 0 || !EnableScript())
+		{
+			Log.Write(Log.Level.ERROR, "Startup", "Native initialization or connection failed. SSR disabled.");
+			return;
+		}
 		PreJITAssemblies();
 		base.Interval = 2000;
 		base.Tick += OnTick;
@@ -341,54 +353,137 @@ public class SixStarResponse : Script
 		Log.Write(Log.Level.INFO, "", "--------------------------------------");
 	}
 
-	private static void EnableScript()
+	private static bool EnableScript()
 	{
-		if (ScriptDisabled)
+		if (RestartRequired || ShutdownInProgress) return false;
+		if (!ScriptDisabled) return true;
+		Token = Memory.ConnectSSR();
+		if (Token != 0) return false;
+		bool overridesStarted = false;
+		try
 		{
-			Me.WantedLevel = 0;
-			Token = Memory.ConnectSSR();
 			VehicleSetController.Hook(CreateVehicleSetController());
+			overridesStarted = true;
 			NativeOverrideControl.Connect();
-			Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceAutomobile, isEnabled: true);
-			Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceBoat, isEnabled: true);
-			Memory.SetDispatchTypeSuppressed(DispatchType.DT_SwatAutomobile, isEnabled: true);
-			Memory.SetBlipControlEnabled(isEnabled: true);
+			if (!Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceAutomobile, true) ||
+				!Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceBoat, true) ||
+				!Memory.SetDispatchTypeSuppressed(DispatchType.DT_SwatAutomobile, true) ||
+				!Memory.SetBlipControlEnabled(true))
+				throw new InvalidOperationException("Dispatch or blip setup failed");
+			Me.WantedLevel = 0;
 			ScriptDisabled = false;
+			return true;
 		}
+		catch (Exception ex)
+		{
+			RestartRequired = true;
+			var failures = new List<string>();
+			TryCleanup(failures, "Vehicle sets", VehicleSetController.Unhook);
+			if (overridesStarted)
+				TryCleanup(failures, "Native overrides", NativeOverrideControl.Disconnect);
+			DisconnectNative(failures, -1);
+			ReportCleanupFailures(failures);
+			Log.Write(Log.Level.ERROR, "EnableScript", ex.ToString());
+			return false;
+		}
+	}
+
+	private static void TryCleanup(List<string> failures, string operation, Action action)
+	{
+		try
+		{
+			action();
+		}
+		catch (Exception ex)
+		{
+			failures.Add(operation + ": " + ex);
+		}
+	}
+
+	private static void DisconnectNative(List<string> failures, long token)
+	{
+		TryCleanup(failures, "Native disconnect", () =>
+		{
+			int status;
+			try
+			{
+				status = Memory.DisconnectSSRChecked(token);
+			}
+			catch (EntryPointNotFoundException)
+			{
+				Memory.DisconnectSSR(-1);
+				throw new InvalidOperationException("The native module cannot confirm cleanup. Use the matching build.");
+			}
+			if (status != 0)
+				throw new InvalidOperationException("Native cleanup failed with status " + status);
+		});
+	}
+
+	private static void ReportCleanupFailures(List<string> failures)
+	{
+		foreach (string failure in failures)
+			Log.Write(Log.Level.ERROR, "SSR cleanup", failure);
+		if (failures.Count != 0)
+			Log.Write(Log.Level.ERROR, "SSR cleanup", "Incomplete cleanup. Restart the game before enabling SSR.");
+	}
+
+	private static void RestoreDispatchService(DispatchType type)
+	{
+		if (!Memory.SetDispatchTypeSuppressed(type, isEnabled: false))
+			throw new InvalidOperationException("Could not restore " + type);
 	}
 
 	private static void DisableScript(bool bCleanSpawnQueue = false)
 	{
-		if (ScriptDisabled)
+		if (ScriptDisabled || ShutdownInProgress) return;
+
+		ShutdownInProgress = true;
+		ScriptDisabled = true;
+		var failures = new List<string>();
+		try
 		{
-			return;
-		}
-		Me.WantedLevel = 0;
-		AI_Controller.StopAll();
-		BlipManager.UntrackAll();
-		StopPoliceFocusWillTrackOnAllVehicles();
-		VehicleSetController.Unhook();
-		NativeOverrideControl.Disconnect();
-		Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceAutomobile, isEnabled: false);
-		Memory.SetDispatchTypeSuppressed(DispatchType.DT_PoliceBoat, isEnabled: false);
-		Memory.SetDispatchTypeSuppressed(DispatchType.DT_SwatAutomobile, isEnabled: false);
-		Memory.SetBlipControlEnabled(isEnabled: false);
-		Memory.DisconnectSSR(Token);
-		if (bCleanSpawnQueue)
-		{
-			SpawnQueue.ClearSpawnQueue();
-			foreach (Spawned value in EntityMonitor.SpawnedVehicles.Values)
+			TryCleanup(failures, "Wanted level", () => Me.WantedLevel = 0);
+			TryCleanup(failures, "AI", AI_Controller.StopAll);
+			TryCleanup(failures, "Blips", BlipManager.UntrackAll);
+			TryCleanup(failures, "Police focus", StopPoliceFocusWillTrackOnAllVehicles);
+			TryCleanup(failures, "Vehicle sets", VehicleSetController.Unhook);
+			TryCleanup(failures, "Native overrides", NativeOverrideControl.Disconnect);
+			TryCleanup(failures, "Police automobiles", () => RestoreDispatchService(DispatchType.DT_PoliceAutomobile));
+			TryCleanup(failures, "Police boats", () => RestoreDispatchService(DispatchType.DT_PoliceBoat));
+			TryCleanup(failures, "SWAT automobiles", () => RestoreDispatchService(DispatchType.DT_SwatAutomobile));
+			TryCleanup(failures, "Blip control", () =>
 			{
-				DeleteQueue.MoveToDeleteQueue(value);
+				if (!Memory.SetBlipControlEnabled(isEnabled: false))
+					throw new InvalidOperationException("Could not restore blip control");
+			});
+			if (bCleanSpawnQueue)
+			{
+				TryCleanup(failures, "Spawn queue", () => SpawnQueue.ClearSpawnQueue());
+				Spawned[] vehicles = Array.Empty<Spawned>();
+				TryCleanup(failures, "Spawned vehicle list", () => vehicles = EntityMonitor.SpawnedVehicles.Values.ToArray());
+				foreach (Spawned vehicle in vehicles)
+					TryCleanup(failures, "Spawned vehicle", () => DeleteQueue.MoveToDeleteQueue(vehicle));
 			}
 		}
-		ScriptDisabled = true;
+		finally
+		{
+			try
+			{
+				DisconnectNative(failures, failures.Count == 0 ? Token : -1);
+				RestartRequired |= failures.Count != 0;
+			}
+			finally
+			{
+				ShutdownInProgress = false;
+			}
+		}
+		ReportCleanupFailures(failures);
 	}
 
 	private static void OnAbort(object sender, EventArgs e)
 	{
-		Log.Write(Log.Level.ERROR, "SixStarResponse", "Aborted = true");
 		DisableScript();
+		Log.Write(Log.Level.ERROR, "SixStarResponse", "Aborted = true");
 	}
 
 	private static void OnKeyDown(object sender, KeyEventArgs e)
@@ -416,15 +511,19 @@ public class SixStarResponse : Script
 		{
 			bool bNewEnabledStatus = ScriptDisabled;
 			Log.Write(Log.Level.SPECIAL, "SixStarResponse", bNewEnabledStatus ? "Enabling SSR" : "Disabling SSR");
-			ShowToggleScriptMessage(bNewEnabledStatus);
 			if (bNewEnabledStatus)
 			{
-				EnableScript();
+				if (!EnableScript())
+				{
+					Log.Write(Log.Level.ERROR, "EnableScript", "Connection failed. SSR remains disabled.");
+					return;
+				}
 			}
 			else
 			{
 				DisableScript(bCleanSpawnQueue: true);
 			}
+			ShowToggleScriptMessage(!ScriptDisabled);
 		}
 	}
 
@@ -665,15 +764,38 @@ public class SixStarResponse : Script
 
 	private static VehicleSetController CreateVehicleSetController()
 	{
-		VehicleSetController vsc = new VehicleSetController(GetVehicleSetTag);
-		foreach (DispatchGroup group in Storage.DispatchGroupDictionary.Values)
+		var unavailableSets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		var vsc = new VehicleSetController(hash => GetVehicleSetTag(hash, unavailableSets));
+		try
 		{
-			vsc.RegisterVehicleSet(group.Tag.ToLowerInvariant(), group.VehicleInfos?.Select((VehicleSpawnInfo info) => info.Model), group.PedInfos?.Select((PedSpawnInfo info) => info.Model), group.ObjectModels, group.Pilot?.ModelName);
+			// This runs on the script thread before the callback is installed.
+			foreach (DispatchGroup group in Storage.DispatchGroupDictionary.Values)
+			{
+				var vehicles = DispatchVehicleSelection.AvailableVehicles(group.VehicleInfos, DispatchVehicleSelection.IsAvailable);
+				int configuredCount = group.VehicleInfos?.Count ?? 0;
+				if (vehicles.Length != configuredCount)
+				{
+					Log.Write(Log.Level.WARN, "VehicleSetController",
+						$"Set {group.Tag} has {vehicles.Length} available vehicles out of {configuredCount} configured entries.");
+				}
+				if (DispatchVehicleSelection.LostAllConfiguredVehicles(configuredCount, vehicles.Length))
+				{
+					unavailableSets.Add(group.Tag);
+					continue;
+				}
+				vsc.RegisterVehicleSet(group.Tag.ToLowerInvariant(), vehicles.Select(info => info.Model),
+					group.PedInfos?.Select(info => info.Model), group.ObjectModels, group.Pilot?.ModelName);
+			}
+			return vsc;
 		}
-		return vsc;
+		catch
+		{
+			vsc.Dispose();
+			throw;
+		}
 	}
 
-	private static string GetVehicleSetTag(int setHash)
+	private static string GetVehicleSetTag(int setHash, HashSet<string> unavailableSets)
 	{
 		lock (VSCLock)
 		{
@@ -735,11 +857,10 @@ public class SixStarResponse : Script
 		default:
 			return null;
 		}
-		if (pDispatchGroups.Count == 0)
-		{
-			return "empty";
-		}
-		return pDispatchGroups.RandomElement().Tag;
+		var candidates = unavailableSets.Count == 0
+			? pDispatchGroups
+			: pDispatchGroups.Where(group => !unavailableSets.Contains(group.Tag));
+		return candidates.RandomElement().Tag ?? VehicleSetController.EmptyVSCTag;
 	}
 
 	private static void SetPoliceFocusWillTrackVehicle(Vehicle vehicle, bool toggle)

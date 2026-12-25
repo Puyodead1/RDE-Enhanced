@@ -135,11 +135,11 @@ Stub_SpotA PROC
     mov  rcx, r15
     call H_SpotInline
     test rax, rax
-    jz   orig
+    jz   Stub_SpotA_orig
     mov  rdi, rax
     LEAVE_STUB
     jmp  qword ptr [g_resume_SpotA]
-orig:
+Stub_SpotA_orig:
     LEAVE_STUB
     jmp  qword ptr [g_tramp_SpotA]
 Stub_SpotA ENDP
@@ -150,11 +150,11 @@ Stub_SpotB PROC
     mov  rcx, rdi
     call H_SpotInline
     test rax, rax
-    jz   orig
+    jz   Stub_SpotB_orig
     mov  rbx, rax
     LEAVE_STUB
     jmp  qword ptr [g_resume_SpotB]
-orig:
+Stub_SpotB_orig:
     LEAVE_STUB
     jmp  qword ptr [g_tramp_SpotB]
 Stub_SpotB ENDP
@@ -186,13 +186,13 @@ Stub_VS_A PROC
     mov  ecx, r8d
     call qword ptr [g_vs_getter]
     test rax, rax
-    jz   miss
+    jz   Stub_VS_A_miss
     mov  rsi, rax
     xor  edi, edi
     LEAVE_STUB
     VS_LOADS rdx, edx, rbp, ebp, r10, ecx
     jmp  qword ptr [g_vsA_found]
-miss:
+Stub_VS_A_miss:
     LEAVE_STUB
     VS_LOADS rdx, edx, rbp, ebp, r10, ecx
     jmp  qword ptr [g_vsA_loop]
@@ -204,13 +204,13 @@ Stub_VS_B1 PROC
     mov  ecx, r9d
     call qword ptr [g_vs_getter]
     test rax, rax
-    jz   miss
+    jz   Stub_VS_B1_miss
     mov  rbx, rax
     xor  r14d, r14d
     LEAVE_STUB
     VS_LOADS rax, eax, rdi, edi, rsi, ebp
     jmp  qword ptr [g_vsB1_found]
-miss:
+Stub_VS_B1_miss:
     LEAVE_STUB
     VS_LOADS rax, eax, rdi, edi, rsi, ebp
     jmp  qword ptr [g_vsB1_loop]
@@ -222,13 +222,13 @@ Stub_VS_B2 PROC
     mov  ecx, r8d
     call qword ptr [g_vs_getter]
     test rax, rax
-    jz   miss
+    jz   Stub_VS_B2_miss
     mov  r15, rax
     xor  r13d, r13d
     LEAVE_STUB
     VS_LOADS rdx, edx, rbx, ebx, rsi, edi
     jmp  qword ptr [g_vsB2_found]
-miss:
+Stub_VS_B2_miss:
     LEAVE_STUB
     VS_LOADS rdx, edx, rbx, ebx, rsi, edi
     jmp  qword ptr [g_vsB2_loop]
@@ -240,12 +240,12 @@ Stub_VS_B3 PROC
     mov  ecx, r8d
     call qword ptr [g_vs_getter]
     test rax, rax
-    jz   miss
+    jz   Stub_VS_B3_miss
     mov  rbx, rax
     LEAVE_STUB
     VS_LOADS rdx, edx, rbp, ebp, rsi, edi
     jmp  qword ptr [g_vsB3_found]
-miss:
+Stub_VS_B3_miss:
     LEAVE_STUB
     VS_LOADS rdx, edx, rbp, ebp, rsi, edi
     jmp  qword ptr [g_vsB3_loop]
@@ -258,14 +258,14 @@ Stub_VS_C PROC
     mov  ecx, r8d
     call qword ptr [g_vs_getter]
     test rax, rax
-    jz   miss
+    jz   Stub_VS_C_miss
     mov  r13, rax
     xor  ebx, ebx
     LEAVE_STUB
     VS_LOADS r11, r11d, rdi, edi, r10, esi
     lea  rcx, [r13+4]
     jmp  qword ptr [g_vsC_found]
-miss:
+Stub_VS_C_miss:
     LEAVE_STUB
     VS_LOADS r11, r11d, rdi, edi, r10, esi
     jmp  qword ptr [g_vsC_loop]
@@ -277,13 +277,13 @@ Stub_VS_D PROC
     mov  ecx, r8d
     call qword ptr [g_vs_getter]
     test rax, rax
-    jz   miss
+    jz   Stub_VS_D_miss
     mov  rsi, rax
     xor  edi, edi
     LEAVE_STUB
     VS_LOADS rdx, edx, rbp, ebp, r10, ecx
     jmp  qword ptr [g_vsD_found]
-miss:
+Stub_VS_D_miss:
     LEAVE_STUB
     VS_LOADS rdx, edx, rbp, ebp, r10, ecx
     jmp  qword ptr [g_vsD_loop]

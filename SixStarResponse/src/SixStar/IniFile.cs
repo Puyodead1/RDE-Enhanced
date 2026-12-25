@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -67,7 +68,7 @@ public readonly struct IniFile(string path)
 		{
 			return @string;
 		}
-		if (@default is bool && int.TryParse(@string, out var result))
+		if (@default is bool && int.TryParse(@string, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result))
 		{
 			return result > 0;
 		}
@@ -82,9 +83,15 @@ public readonly struct IniFile(string path)
 			}
 			return @default;
 		}
+		// The shipped INI uses a period for decimals and contains no digit grouping.
+		if (@default is float)
+		{
+			return float.TryParse(@string, NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
+				&& !float.IsNaN(value) && !float.IsInfinity(value) ? (object)value : @default;
+		}
 		try
 		{
-			return Convert.ChangeType(@string, typeof(T));
+			return Convert.ChangeType(@string, typeof(T), CultureInfo.InvariantCulture);
 		}
 		catch
 		{

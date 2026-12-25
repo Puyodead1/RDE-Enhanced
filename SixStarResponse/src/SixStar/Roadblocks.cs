@@ -786,7 +786,8 @@ public class Roadblocks : Script
 			{
 				continue;
 			}
-			SetupSpiceblock(pBlock.Item2, rRoadblockInfo, out var rSpawnInfo2);
+			if (!TrySetupSpiceblock(pBlock.Item2, rRoadblockInfo, out var rSpawnInfo2))
+				continue;
 			if (rSpawnInfo2.Type == SpiceType.NewsCrew)
 			{
 				if (rSpawnInfo2.NewsCrewInfo.HasValue)
@@ -925,7 +926,7 @@ public class Roadblocks : Script
 		return false;
 	}
 
-	private static void SetupSpiceblock(SpiceBlock rSpiceBlock, RoadblockInfo rRoadblockInfo, out SpiceSpawnInfo rSpawnInfo)
+	private static bool TrySetupSpiceblock(SpiceBlock rSpiceBlock, RoadblockInfo rRoadblockInfo, out SpiceSpawnInfo rSpawnInfo)
 	{
 		rSpawnInfo = new SpiceSpawnInfo
 		{
@@ -938,7 +939,12 @@ public class Roadblocks : Script
 		{
 		case SpiceType.Vehicle:
 		{
-			VehicleSpawnInfo rVehicleInfo = ((!rSpiceBlock.UseRoadblockGroupVehicles) ? rSpiceBlock.VehicleModels.RandomElement() : rRoadblockInfo.Group.VehicleInfos.RandomElement());
+			IEnumerable<VehicleSpawnInfo> configured = rSpiceBlock.UseRoadblockGroupVehicles
+				? rRoadblockInfo.Group.VehicleInfos : rSpiceBlock.VehicleModels;
+			var vehicles = DispatchVehicleSelection.AvailableVehicles(configured, DispatchVehicleSelection.IsAvailable);
+			if (vehicles.Length == 0)
+				return false;
+			VehicleSpawnInfo rVehicleInfo = vehicles.RandomElement();
 			rSpawnInfo.Model = rVehicleInfo.Model;
 			rSpawnInfo.Heading = rSpiceBlock.VehicleHeading;
 			rSpawnInfo.Measure = rSpiceBlock.VehicleMeasure;
@@ -990,6 +996,7 @@ public class Roadblocks : Script
 		default:
 			throw new ArgumentOutOfRangeException();
 		}
+		return true;
 	}
 
 	private static void SpawnSpiceBlock(BlockType eBlockType, SpiceSpawnInfo rSpawnInfo, RoadblockInfo rInfo)
